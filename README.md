@@ -20,7 +20,7 @@ Typescript（node）提供本地服务，Three.js 负责图纸交互，原生 SV
 npm install
 ```
 
-或进入仓库根目录执行 `npx main.ts`。启动时输出 XLSX 图纸坐标和对象文字，并打开 `/viewer/index.html?rev=...`。
+或进入仓库根目录执行 `npm start`（Node.js 24）。启动时输出 XLSX 图纸坐标和对象文字，并打开 `/viewer/index.html?rev=...`。
 
 ### 数据目录与输入约束
 
@@ -149,16 +149,21 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 | `xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
 | `cad_service.ts`、`cad_validation.ts` | CAD 数据组织与几何校验 |
 | `cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
-| `cad_viewer.js` | Three.js 交互、图表叠加与场景恢复 |
-| `cad_geometry.mjs`、`cad_ui.mjs` | 几何、交互和 SVG 样式辅助逻辑 |
+| `viewer/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
+| `shared/cad_geometry.ts`、`viewer/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
 | `scene_store.ts` | 场景 JSON 校验及原子增量保存 |
 
 运行 Typescript 测试并生成报告：
 
 ```bash
-Typescript tests/run_tests.ts
+npm test
 ```
 
-与 `.github/workflows/test.yml` 使用相同的 unittest 测试组，分别由 Ubuntu/Typescript 3.12 和 Windows/Typescript 3.14 运行，并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.mjs tests/test_cad_ui.mjs` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。通过与失败都自动生成并上传 `test_report.md`；main 的自动报告回写不会再次触发 CI。
+与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu/Node.js 24 和 Windows/Node.js 24 运行，并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。通过与失败都自动生成并上传 `test_report.md`；main 的自动报告回写不会再次触发 CI。
 
 **真实 XLSX 内嵌图片与图元的相对位置，以及右侧两张 SVG 的叠加效果仍需要 Windows 浏览器视觉验证**，CI 无法代替实际资源检查。
+
+
+### 初始 TypeScript 移植状态
+
+参考 FACI-SVG-Compare main `3f8bdcb935e48c49546f30450b1e7973460002df`。浏览器端沿用原 JS 逻辑并由 esbuild 打包，迁移中的模块暂时使用 `@ts-nocheck`，服务端使用原生 TypeScript。自动更新沿用旧客户端的 revision 轮询，暂未改为 SSE。重复 SVG 候选不构成可用配对。此初始版本未完成全部真实 Chromium/WebGL 测试移植，真实资源视觉验证仍是必需的。依赖锁文件尚未生成；CI 目前通过 npm install 安装固定顶层版本。
