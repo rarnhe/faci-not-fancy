@@ -1,0 +1,27 @@
+{
+  "name": "faci-not-fancy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node main.ts",
+    "build": "node build.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node tests/run_tests.ts"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "0.8.11",
+    "yauzl": "3.2.0",
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "@types/node": "24.0.0",
+    "@types/yauzl": "2.10.3",
+    "@types/three": "0.160.0",
+    "esbuild": "0.25.5",
+    "typescript": "5.8.3"
+  }
+}
