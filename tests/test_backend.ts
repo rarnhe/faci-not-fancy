@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {parsePackage} from '../server/xlsx_spatial.ts';
-import {selectCsv,csvRank,nameMatches} from '../server/cad_svg_catalog.ts';
-import {CadState,selectWorkbook,manifest} from '../server/cad_service.ts';
-import {sceneResponse,Conflict} from '../server/scene_store.ts';
+import {parsePackage} from '../src/server/xlsx_spatial.ts';
+import {selectCsv,csvRank,nameMatches} from '../src/server/cad_svg_catalog.ts';
+import {CadState,selectWorkbook,manifest} from '../src/server/cad_service.ts';
+import {sceneResponse,Conflict} from '../src/server/scene_store.ts';
 import {createApplication} from '../main.ts';
 function fixture(){const map=new Map<string,Buffer>();const add=(k:string,s:string)=>map.set(k,Buffer.from(s));const rel=(id:string,type:string,target:string)=>'<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'+type+'" Target="'+target+'"/>';const rels=(s:string)=>'<Relationships>'+s+'</Relationships>';add('xl/workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Fab" r:id="a"/><sheet name="Subfab" r:id="b"/></sheets></workbook>');add('xl/_rels/workbook.xml.rels',rels(rel('a','worksheet','worksheets/sheet1.xml')+rel('b','worksheet','worksheets/sheet2.xml')));
  for(let i=1;i<=2;i++){add('xl/worksheets/sheet'+i+'.xml','<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData><row r="2" hidden="1"/></sheetData></worksheet>');add('xl/worksheets/_rels/sheet'+i+'.xml.rels',rels(rel('d','drawing','../drawings/drawing'+i+'.xml')));const mark=(tag:string,row:number)=>'<'+tag+'><row>'+row+'</row><rowOff>0</rowOff></'+tag+'>';const pic='<pic><nvPicPr><cNvPr name="background"/></nvPicPr><blipFill><blip r:embed="im"/></blipFill><spPr><xfrm><off x="0" y="bad"/><ext cx="900000" cy="762000"/></xfrm></spPr></pic>';const shape='<sp><nvSpPr><cNvPr name="ellipse"/><cNvSpPr/></nvSpPr><spPr><xfrm><off x="0"/><ext cx="10000" cy="10000"/></xfrm><prstGeom prst="ellipse"/></spPr></sp>';add('xl/drawings/drawing'+i+'.xml','<wsDr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><twoCellAnchor>'+mark('from',0)+mark('to',3)+pic+'</twoCellAnchor><oneCellAnchor>'+mark('from',1)+shape+'</oneCellAnchor></wsDr>');add('xl/drawings/_rels/drawing'+i+'.xml.rels',rels(rel('im','image','../media/image.png')));}

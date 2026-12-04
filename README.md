@@ -47,7 +47,7 @@ assets/
 - **P0 背景图片双锚点归一化**：移除 `drawing_rect()` 与 `vertical_rect()`。X、宽、高由 `saved_horizontal_geometry()` 直接读取顶层 DrawingML 保存的 EMU；不读取列宽或估算字体。Y 由 `anchor_y()` 独立确定，不读取 `a:off@y`（即使缺失或非法也不影响）。两种 cell anchor 均使用 `from/row` + `from/rowOff`，累计显式行高（1pt=12700 EMU），计入隐藏行、自定义行高与 zeroHeight。末端跨度冲突不再回退到保存 Y；若跨度唯一明确匹配旋转外框，则取中心还原未旋转顶边。绝对锚点直接使用 `pos@y`。每 Sheet 在解析完成后使用唯一未旋转 twoCellAnchor 图片的起止行锚点 A0/A1 与保存高度 H，计算 k=H/(A1-A0)，将形状起始行 Y 映射为 pictureY+(Ai-A0)*k（整数 EMU，精确有理数计算）。仅校准位置，宽高、旋转、Three.js 比例尺不变；旋转外框识别使用校准后的跨度。
 - X、宽、高必须为有效整数 EMU，宽高为正，合法零 X 不因 Y 或单元格标记被拒绝。缺失或无法解析必要的起始行标记/行高时停止并报告 Sheet 名称、对象名称及 drawing 路径，不猜测 Y。终端 `Y来源` 与 manifest `vertical_geometry` 记录锚点及解析 Y、来源和可用诊断。背景图及 cell-anchor 形状采用同一校准系数；absoluteAnchor 形状没有行锚点，使用保存的图片 Y 建立相对位置。若图片无有效独立双锚点、已旋转，或存在绝对锚点却缺少保存图片 Y，则整个 Sheet 保留原算法并输出未启用原因，避免混合校准。诊断包含保存 Y、行锚点 Y、校准后 Y、系数、图片上下锚点及 srcRect 四边裁剪原始值（仅诊断，不修改纹理）。组合图形仍只读取顶层外框。
 
-`xlsx_spatial.ts` 仍返回以 A1 左上角为原点的 `bounds_emu` 和 `vertices_px`；`cad_service.ts` 再将**每个 Sheet 的底图左上角移到局部 (0,0)**，所有形状同步减去该 Sheet 图片的坐标偏移。这样 Fab 和 Subfab 通过各自的图纸原点使用统一的相机位置、朝向和缩放，不受原始单元格排版起点影响。
+`src/server/xlsx_spatial.ts` 仍返回以 A1 左上角为原点的 `bounds_emu` 和 `vertices_px`；`src/server/cad_service.ts` 再将**每个 Sheet 的底图左上角移到局部 (0,0)**，所有形状同步减去该 Sheet 图片的坐标偏移。这样 Fab 和 Subfab 通过各自的图纸原点使用统一的相机位置、朝向和缩放，不受原始单元格排版起点影响。
 
 - 普通滚轮：CAD 两层同步缩放；按住鼠标左键滚轮：全页面 CSS 缩放（50%–200%，左右区一致）；Ctrl（macOS Command）+滚轮：交还浏览器默认行为。页面缩放与相机缩放独立，容器响应式重排可能调整相机适配比例。
 - 右键拖动：两层同步平移。
@@ -62,7 +62,7 @@ assets/
 
 ### Excel 形状类型
 
-`xlsx_spatial.ts` 优先根据 DrawingML 的 `prstGeom` / `txBox` 确定图形类型，必要时按 Excel 对象名称回退：
+`src/server/xlsx_spatial.ts` 优先根据 DrawingML 的 `prstGeom` / `txBox` 确定图形类型，必要时按 Excel 对象名称回退：
 
 - **文本框（恢复文字显示）**：读取 XLSX DrawingML 的富文本段落（`a:p` / `a:r`），恢复每段文字的**字体、字号（百分之一磅）、颜色（含主题配色）、粗斜体**，及 `a:bodyPr` 的内边距、垂直锚点与 `a:pPr` 的水平对齐。用透明 `CanvasTexture` 把文字绘制在对应文本框平面上，随其**位置、尺寸及旋转角度**同步变化；画布沿用 XLSX 每层统一的 X/Y 坐标比例尺。文本框填充与边框颜色继续使用 XLSX 原始 `spPr` / `ln`，明确无边框时不额外绘制。文本框仍不参与点击选中，其文字也继续用于左下角悬停提示及 SVG 目录定位。
 - **椭圆**：以保存的外框中心为椭圆中心，X/Y 半轴分别为原始宽度/高度的一半，保留旋转角度。填充、轮廓与拾取共用真实尺寸；使用解析几何判断旋转椭圆与矩形的关系：**完整包含 → Z=矩形顶面高度；与唯一矩形部分相交/外部相切 → Z=0.5×矩形高度；全部在外部 → Z=0**。如果一个椭圆碰到两个或以上矩形，启动时直接报错终止。
@@ -141,17 +141,19 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 
 ## 开发与双轨验证
 
+源代码统一位于 `src/`，根目录保留 `main.ts`、`build.ts`、配置文件、`assets/` 与 `tests/`。浏览器构建产物仍位于 `dist/`，HTTP 路由 `/viewer/` 不变。
+
 主要模块：
 
 | 文件 | 职责 |
 | --- | --- |
 | `main.ts` | 本地 HTTP / 网络服务、工作簿更新、场景 API |
-| `xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
-| `cad_service.ts`、`cad_validation.ts` | CAD 数据组织与几何校验 |
-| `cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
-| `viewer/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
-| `shared/cad_geometry.ts`、`viewer/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
-| `scene_store.ts` | 场景 JSON 校验及原子增量保存 |
+| `src/server/xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
+| `src/server/cad_service.ts`（校验由 XLSX 解析和共享几何模块负责） | CAD 数据组织与几何校验 |
+| `src/server/cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
+| `src/viewer/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
+| `src/shared/cad_geometry.ts`、`src/viewer/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
+| `src/server/scene_store.ts` | 场景 JSON 校验及原子增量保存 |
 
 运行 Typescript 测试并生成报告：
 

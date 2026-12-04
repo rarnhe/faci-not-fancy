@@ -6,7 +6,7 @@ import {
   rectangleHeight, rectangleSpecs, rectangleOverlap,
   pointInsideRotatedRectangle, ellipseRectangleRelation, ellipseElevation,
   worldRectFromEmu, ellipseRadii,
-} from '../shared/cad_geometry.ts';
+} from '../src/shared/cad_geometry.ts';
 
 const rect=(x,y,width,height,rotation=0)=>({x,y,width,height,rotation});
 const item=(shape_kind,r,text='',alt='')=>({
