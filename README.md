@@ -2,7 +2,7 @@
 
 面向 Fab / Subfab 工程测点的振动数据对比工具。以 XLSX 图纸作为空间数据源，使用 Three.js 重建联动 CAD 视图，并在右侧同步展示 PSD（功率谱密度）与 1/3 倍频程 SVG 图表。支持按测点、时间和方向检索测试结果、叠加对比、图例样式调整、CSV 下载和命名场景保存。
 
-Typescript（Tornado）提供本地服务，Three.js 负责图纸交互，原生 SVG 展示频谱，原始 XLSX、SVG 和 CSV 保持只读。
+Typescript（node）提供本地服务，Three.js 负责图纸交互，原生 SVG 展示频谱，原始 XLSX、SVG 和 CSV 保持只读。
 
 ## 功能概览
 
