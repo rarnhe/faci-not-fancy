@@ -15,7 +15,8 @@
   "dependencies": {
     "@xmldom/xmldom": "^0.8.11",
     "yauzl": "3.2.0",
-    "three": "0.160.0"
+    "three": "0.160.0",
+    "gifuct-js": "2.1.2"
   },
   "devDependencies": {
     "@types/node": "24.0.0",

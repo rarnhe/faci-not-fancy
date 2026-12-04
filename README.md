@@ -40,7 +40,7 @@ assets/
 - 若存在 XLSX，则整个 `assets/` **只能存在一个有效 .xlsx**；忽略 `~$` 等 Excel 临时文件。
 - 该 XLSX 必须包含**恰好两个 Sheet**：第一个为 Fab、第二个为 Subfab。
 - **每个 Sheet 必须恰好包含一张 DrawingML 图片**；0 张或超过 1 张会停止启动并显示错误。
-- 每个 Sheet 的单张 DrawingML 图片**作为左侧对应 CAD 分栏的真实背景**。服务端按需通过只读 `/viewer/cad-image/<层号>/<图片序号>` 提取该 PNG/JPG 等媒体，限制文件类型和解压后大小，客户端将解码后的图片作为纹理，显示尺寸以 XLSX 保存的绝对几何为准。该图片左上角仍是形状坐标原点；原始 XLSX 文件不通过 HTTP 暴露。无需额外准备与 Sheet 同名的 SVG 背景。
+- 每个 Sheet 的单张 DrawingML 图片**作为左侧对应 CAD 分栏的真实背景**。服务端按需通过只读 `/viewer/cad-image/<层号>/<图片序号>` 提取该 PNG/JPG 等媒体，限制文件类型和解压后大小，客户端将解码后的图片作为纹理，显示尺寸以 XLSX 保存的绝对几何为准。该图片左上角仍是形状坐标原点；原始 XLSX 文件不通过 HTTP 暴露。无需额外准备与 Sheet 同名的 SVG 背景。若 XLSX 保留原始动画 GIF（`xl/media/*.gif`），前端通过 `gifuct-js` 按帧解码到 `CanvasTexture`，按 GIF 自带延迟、透明度、处置方式和循环次数播放；静态图片沿用 `TextureLoader`。GIF 播放不改变 XLSX 几何、相机或 SVG 图表。图纸替换时释放旧纹理及动画注册；超过 4096×4096、2000 帧或解码异常的 GIF 降级为静态图。Excel 若只保存 PNG 预览则无法恢复原动画。
 
 ## 使用方法与 CAD 联动
 

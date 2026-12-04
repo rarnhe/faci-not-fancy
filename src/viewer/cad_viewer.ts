@@ -2,6 +2,7 @@
 // Ported from FACI-SVG-Compare 3f8bdcb935e48c49546f30450b1e7973460002df; incremental typing pending.
 // Linked Fab/Subfab Excel CAD viewer. Each picture starts at (0,0) in local XY.
 import * as THREE from 'three';
+import {loadGifTexture,updateGifTextures} from './gif_texture.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { rectangleHeight, rectangleSpecs, ellipseElevation, worldRectFromEmu, ellipseRadii } from '../shared/cad_geometry.ts';
 import {
@@ -459,8 +460,12 @@ function drawImage(layer,item,texture) {
   layer.scene.add(group);
 }
 
-function loadCadTexture(url) {
-  if (!url) return Promise.resolve(null);
+async function loadCadTexture(url,contentType) {
+  if (!url) return null;
+  if(contentType==='image/gif') {
+    try {return await loadGifTexture(url);}
+    catch(error) {console.warn('GIF animation unavailable; using still image:',error);}
+  }
   return new Promise(resolve=>{
     new THREE.TextureLoader().load(url,texture=>resolve(texture),undefined,error=>{
       console.error('XLSX embedded picture could not be loaded:',url,error);
@@ -1731,7 +1736,7 @@ async function applyWorkbookUpdate(data) {
     const layerImages=data.layers.map(src=>
       src?.objects?.find(item=>item.type==='image')||null);
     const textures=await Promise.all(layerImages.map(item=>
-      loadCadTexture(item?.image_url)));
+      loadCadTexture(item?.image_url,item?.image_content_type)));
     const bounds=layerImages.map(item=>({
       width:(item?.bounds_emu?.width||9525)*EMU_TO_PX,
       height:(item?.bounds_emu?.height||9525)*EMU_TO_PX,
@@ -1844,7 +1849,7 @@ async function initialize() {
     const layerImages=data.layers.map(src=>
       src?.objects?.find(item=>item.type==='image') || null);
     const textures=await Promise.all(layerImages.map(item=>
-      loadCadTexture(item?.image_url)));
+      loadCadTexture(item?.image_url,item?.image_content_type)));
     const bounds=layerImages.map(item=>({
       width:(item?.bounds_emu?.width||9525)*EMU_TO_PX,
       height:(item?.bounds_emu?.height||9525)*EMU_TO_PX,
@@ -1888,7 +1893,9 @@ function animate() {
   requestAnimationFrame(animate);
   // DPR-only transitions and delayed native browser layout are also covered.
   if(cadMetricsKey()!==lastCadMetrics) resizeCadLayers();
-  refreshTextboxTextures(performance.now());
+  const now=performance.now();
+  refreshTextboxTextures(now);
+  updateGifTextures(now);
   for(const layer of layers) {
     updateLayerOutlines(layer);
     layer.renderer.render(layer.scene,layer.camera);

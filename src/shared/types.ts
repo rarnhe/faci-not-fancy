@@ -6,7 +6,7 @@ export interface DrawingObject {
  type:'image'|'shape';name:string;anchor:string;geometry_source:string;
  bounds_emu:Bounds;rotation_degrees:number;vertices_px:{x:number;y:number}[];
  width_px:number;height_px:number;vertical_geometry:Record<string,unknown>;
- image_part?:string;image_url?:string;picture_crop?:Record<string,string>;
+ image_part?:string;image_url?:string;image_content_type?:string;picture_crop?:Record<string,string>;
  shape_kind?:'textbox'|'rectangle'|'ellipse'|'other';text?:string;
  alt_text?:{description:string;title:string};colors?:Paint;
  outline_status?:'none'|'unresolved'|'color';outline_width_px?:number|null;
