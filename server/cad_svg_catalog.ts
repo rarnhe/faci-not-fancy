@@ -31,3 +31,9 @@ export function catalog(root:string,sheets:Sheet[],i:number,j:number):Catalog{
 }
 export function keyFor(c:Catalog,timestamp:string,axis:Axis){const k:MeasurementKey={folder:c.folder,match:c.search_identifier,timestamp,axis};return JSON.stringify(k);}
 export function labelFor(c:Catalog,d:string,a:Axis){return [c.folder,c.sheet,c.identifier,'+'+a,d.slice(0,4)+'/'+d.slice(4,6)+'/'+d.slice(6,8)+'_'+d.slice(8,10)+':'+d.slice(10,12)+':'+d.slice(12)].join('_');}
+
+export function csvFilesForKey(root:string,sheets:Sheet[],raw:string){
+ let key:MeasurementKey;try{key=JSON.parse(raw)}catch{throw Error('invalid key')}
+ if(!key||typeof key!=='object'||!validName(key.folder)||typeof key.match!=='string'||!key.match||timestampSeconds(key.timestamp)===undefined||!axes.includes(key.axis))throw Error('invalid key');
+ for(let i=0;i<sheets.length;i++)for(let j=0;j<sheets[i].objects.length;j++){if(sheets[i].objects[j].shape_kind!=='ellipse')continue;const c=catalog(root,sheets,i,j);if(c.folder===key.folder&&c.search_identifier===key.match&&c.pairs[key.timestamp]?.[key.axis])return c.csv_files[key.timestamp]?.[key.axis]??[];}return [];
+}

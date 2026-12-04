@@ -1079,14 +1079,16 @@ async function changeLegendStyle(key,patch) {
 
 async function downloadLegendCsv(entry) {
   if(entry.downloading) return;
-  if(!entry.csvFiles.length) {
-    window.alert('未提供符合当前测点、时间和方向的测试文件');
-    return;
-  }
   entry.downloading=true;
   const failures=[];
   try {
-    for(const file of entry.csvFiles) {
+    const key=[...overlaySelections.entries()].find(([,v])=>v===entry)?.[0];
+    if(!key) return;
+    const result=await fetch('./csv-files?key='+encodeURIComponent(key),{cache:'no-store'});
+    if(!result.ok) throw new Error('HTTP '+result.status);
+    const {files}=await result.json();
+    if(!files.length) {window.alert('未提供符合当前测点、时间和方向的测试文件');return;}
+    for(const file of files) {
       let url;
       try {
         const response=await fetch(file.url);
@@ -1108,6 +1110,7 @@ async function downloadLegendCsv(entry) {
       }
     }
     if(failures.length) window.alert('部分 CSV 下载失败：'+failures.join('\n'));
+  } catch(error) {window.alert('CSV 检索失败：'+error.message);
   } finally {
     entry.downloading=false;
   }

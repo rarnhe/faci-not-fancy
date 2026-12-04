@@ -4,7 +4,7 @@ import {join,extname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
 import {CadState} from './server/cad_service.ts';
-import {catalog,validName} from './server/cad_svg_catalog.ts';
+import {catalog,validName,csvFilesForKey} from './server/cad_svg_catalog.ts';
 import {sceneResponse,Conflict} from './server/scene_store.ts';
 import {buildViewer} from './build.ts';
 const ROOT=fileURLToPath(new URL('.',import.meta.url));
@@ -24,6 +24,7 @@ export async function createApplication(root=join(ROOT,'assets'),dist=join(ROOT,
  if(p==='/viewer/cad-layout.json'||p==='/viewer/workbook-status.json'){await state.refresh();json(res,p.endsWith('cad-layout.json')?state.getManifest():{content_revision:state.revision,reload_warning:state.warning});return}
  const img=p.match(/^\/viewer\/cad-image\/(\d+)\/(\d+)$/);if(img){const v=state.image(Number(img[1]),Number(img[2]));data(res,v.bytes,v.type);return}
  const cat=p.match(/^\/viewer\/cad-svg-catalog\/(\d+)\/(\d+)$/);if(cat){await state.refresh();const gen=req.headers['x-cad-generation'];if(gen!==undefined&&gen!==String(state.generation)){json(res,{error:'workbook updated'},409);return}json(res,catalog(root,state.sheets,Number(cat[1]),Number(cat[2])));return}
+ if(p==='/viewer/csv-files'){await state.refresh();json(res,{files:csvFilesForKey(root,state.sheets,u.searchParams.get('key')??'')});return}
  if(p==='/viewer/scenes.json'){if(method==='POST'){if(!req.headers['content-type']?.startsWith('application/json')){json(res,{error:'JSON required'},415);return}const origin=req.headers.origin;if(origin&&origin!=='http://'+req.headers.host){json(res,{error:'cross origin'},403);return}const v=await body(req);await state.refresh();json(res,sceneResponse(state,v));}else{await state.refresh();json(res,sceneResponse(state));}return}
  if(p.startsWith('/viewer/assets/')){const f=asset(root,p.slice('/viewer/assets/'.length).split('/').map(decodeURIComponent));const svg=extname(f).toLowerCase()==='.svg';if(svg)res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");data(res,readFileSync(f),svg?'image/svg+xml':'text/csv; charset=utf-8');return}
  json(res,{error:'not found'},404);
