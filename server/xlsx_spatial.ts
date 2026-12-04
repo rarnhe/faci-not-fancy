@@ -106,7 +106,7 @@ export function parsePackage(pkg:Map<string,Buffer>):Sheet[]{
  }}
  }normalize(objects);const rects=rectangleSpecs(objects,worldRectFromEmu);
  for(let i=0;i<rects.length;i++)for(let j=i+1;j<rects.length;j++)if(rectangleOverlap(rects[i],rects[j]))throw Error('Sheet '+name+': overlapping rectangles '+rects[i].label+' / '+rects[j].label);
- for(const o of objects.filter(o=>o.shape_kind==='ellipse'))if(rects.filter(r=>ellipseRectangleRelation(o,worldRectFromEmu,r)!=='outside').length>1)throw Error('Sheet '+name+': ellipse intersects multiple rectangles: '+o.name);
+ for(const o of objects.filter(o=>o.shape_kind==='ellipse'))if(rects.filter((r:ReturnType<typeof rectangleSpecs>[number])=>ellipseRectangleRelation(o,worldRectFromEmu,r)!=='outside').length>1)throw Error('Sheet '+name+': ellipse intersects multiple rectangles: '+o.name);
  sheets.push({sheet:name,objects});
  }
  if(sheets.length!==2)throw Error('XLSX must contain exactly 2 sheets');return sheets;
