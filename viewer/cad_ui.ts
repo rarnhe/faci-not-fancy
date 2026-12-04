@@ -139,12 +139,8 @@ export function svgLegendName(catalog,axis,date) {
     String(catalog.folder||'').trim(),
     String(catalog.sheet||'').trim(),
   ];
-  // An ellipse outside every rectangle is only a clickable locator.
-  // Its own shape name is not part of the selected test-data label.
-  if(catalog.target_kind==='rectangle') {
-    const identifier=String(catalog.identifier||'').trim();
-    if(identifier) parts.push(identifier);
-  }
+  const identifier=String(catalog.identifier||'').trim();
+  if(identifier) parts.push(identifier);
   parts.push('+'+String(axis||'').toUpperCase(),formatSvgTimestamp(date,'_'));
   return parts.join('_');
 }

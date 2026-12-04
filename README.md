@@ -166,4 +166,4 @@ npm test
 
 ### 初始 TypeScript 移植状态
 
-参考 FACI-SVG-Compare main `3f8bdcb935e48c49546f30450b1e7973460002df`。浏览器端沿用原 JS 逻辑并由 esbuild 打包，迁移中的模块暂时使用 `@ts-nocheck`，服务端使用原生 TypeScript。自动更新沿用旧客户端的 revision 轮询，暂未改为 SSE。重复 SVG 候选不构成可用配对。此初始版本未完成全部真实 Chromium/WebGL 测试移植，真实资源视觉验证仍是必需的。依赖锁文件尚未生成；CI 目前通过 npm install 安装固定顶层版本。
+参考 FACI-SVG-Compare main `3f8bdcb935e48c49546f30450b1e7973460002df`。浏览器端沿用原 JS 逻辑并由 esbuild 打包，迁移中的模块暂时使用 `@ts-nocheck`，服务端使用原生 TypeScript。自动更新沿用旧客户端的 revision 轮询，暂未改为 SSE。重复 SVG 候选不构成可用配对。此初始版本已增加 Chromium/WebGL 空白 CAD 和参考 SVG 冒烟测试，但未完成旧仓库的全部真实图纸像素级浏览器测试移植，真实资源视觉验证仍是必需的。依赖锁文件尚未生成；CI 目前通过 npm install 安装固定顶层版本。

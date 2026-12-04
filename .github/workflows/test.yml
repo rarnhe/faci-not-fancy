@@ -20,8 +20,10 @@ jobs:
         with:
           node-version: '24'
       - name: Initialize failure report
-        run: node -e "require('node:fs').writeFileSync('test_report.md','# Test report\n\nFAIL: setup or test did not complete.\n')"
+        run: |
+          node -e "require('node:fs').writeFileSync('test_report.md','# Test report\n\nFAIL: setup or test did not complete.\n')"
       - run: npm install --no-audit --no-fund
+      - run: npx playwright install chromium
       - run: npm test
       - uses: actions/upload-artifact@v4
         if: always()

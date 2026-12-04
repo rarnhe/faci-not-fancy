@@ -251,13 +251,13 @@ test('SVG markup recolor runs on browser XML nodes without creating painted back
 });
 
 
-test('SVG legend omits outside-ellipse names and keys use compact test-data identity',()=>{
+test('SVG legend retains outside-ellipse names and keys use compact test-data identity',()=>{
   const inside={folder:'BODYv2',sheet:'fab',target_kind:'rectangle',
     identifier:'20260704_SCN_B1',search_identifier:'20260704_SCN_B1',ellipse:'测点名称'};
   assert.equal(svgLegendName(inside,'Y','20260704101627'),'BODYv2_fab_20260704_SCN_B1_+Y_2026/07/04_10:16:27');
   const outside={folder:'1C',sheet:'FAB',target_kind:'ellipse',
     identifier:'p1',search_identifier:'1C'};
-  assert.equal(svgLegendName(outside,'Z','20260711144049'),'1C_FAB_+Z_2026/07/11_14:40:49');
+  assert.equal(svgLegendName(outside,'Z','20260711144049'),'1C_FAB_p1_+Z_2026/07/11_14:40:49');
   const rectangleKey=svgSelectionKey(inside,'20260704101627','Y');
   assert.equal(rectangleKey,JSON.stringify({
     folder:'BODYv2',match:'20260704_SCN_B1',timestamp:'20260704101627',axis:'Y',

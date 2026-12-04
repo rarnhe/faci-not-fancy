@@ -1,5 +1,6 @@
 import {readdirSync,statSync,existsSync} from 'node:fs';
 import {join,basename,extname} from 'node:path';
+import {createHash} from 'node:crypto';
 import {readPackage,parsePackage} from './xlsx_spatial.ts';
 import type {Sheet} from '../shared/types.ts';
 export const imageTypes:Record<string,string>={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.webp':'image/webp','.bmp':'image/bmp'};
@@ -13,7 +14,8 @@ export class CadState {
  const pkg=p?await readPackage(p):new Map<string,Buffer>(),sheets=p?parsePackage(pkg):[];
  if(p){const next=statSync(p);if(next.size!==st!.size||next.mtimeMs!==st!.mtimeMs||next.ctimeMs!==st!.ctimeMs)throw Error('workbook changed during read')}
  const geom=(v:Sheet[])=>JSON.stringify(v.map(s=>[s.sheet,s.objects.map(o=>[o.type,o.shape_kind,o.name,o.text,o.bounds_emu,o.rotation_degrees,o.alt_text,o.colors,o.text_layout,o.outline_width_px])]));
- if(p!==this.workbook||geom(sheets)!==geom(this.sheets))this.generation++;
+ const imageHash=(v:Map<string,Buffer>)=>JSON.stringify([...v].filter(([k])=>k.startsWith('xl/media/')).map(([k,b])=>[k,createHash('sha256').update(b).digest('hex')]).sort());
+ if(p!==this.workbook||geom(sheets)!==geom(this.sheets)||imageHash(pkg)!==imageHash(this.pkg))this.generation++;
  this.workbook=p;this.sheets=sheets;this.pkg=pkg;this.signature=sig;this.revision++;this.warning=null;
  }catch(e){if(initial)throw e;this.warning=String(e);}}
  getManifest(){return {...manifest(this.workbook,this.sheets,this.root,this.revision,this.generation),reload_warning:this.warning};}
