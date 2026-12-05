@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn,spawnSync,type ChildProcess} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:net';
+import {createServer as createHttpServer,request as httpRequest} from 'node:http';
 import {mkdtempSync,mkdirSync,copyFileSync,readFileSync,rmSync,readdirSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -41,34 +42,58 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
     }
    }else{const m=output.match(/http:\/\/127\.0\.0\.1:(\d+)\/viewer\/index\.html/);if(m)return Number(m[1]);}
   },35000,'host not ready: '+mode);
-  const base='http://127.0.0.1:'+port,url=base+'/viewer/index.html';
+  const base='http://127.0.0.1:'+port;
   const ping=async()=>{const r=await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(10000)});assert.equal(r.status,200);};
   const send=async(id:string,seq:number,event:string)=>{const r=await fetch(base+'/viewer/page-lifecycle',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({id,seq,event}),signal:AbortSignal.timeout(10000)});assert.equal(r.status,200,await r.clone().text());};
   // Actual browser lifecycle on Windows WScript and Linux Node. Other
   // native hosts use the identical HTTP messages without installing Chromium.
   if(mode==='wscript'||mode==='node'&&!win&&!mac){
-   const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+   // Observe the real network delivery, not Playwright response events
+   // from documents that have already been destroyed. The relay forwards
+   // every browser request to the real native host; no synthetic close.
+   const delivered:{id:string;seq:number;event:string}[]=[];
+   const relay=createHttpServer((req,res)=>{
+    const chunks:Buffer[]=[];
+    req.on('data',b=>chunks.push(Buffer.from(b)));
+    req.on('end',()=>{
+     const body=Buffer.concat(chunks),headers={...req.headers,host:'127.0.0.1:'+port};
+     if(headers.origin)headers.origin=base;
+     const upstream=httpRequest({hostname:'127.0.0.1',port,path:req.url,method:req.method,headers,agent:false},up=>{
+      if(req.url==='/viewer/page-lifecycle'&&up.statusCode===200){
+       try{delivered.push(JSON.parse(body.toString('utf8')));}catch{}
+      }
+      res.writeHead(up.statusCode||502,up.headers);up.pipe(res);
+     });
+     upstream.on('error',()=>{if(!res.headersSent)res.writeHead(502);res.end();});
+     upstream.end(body);
+    });
+   });
+   await new Promise<void>((r,j)=>{relay.once('error',j);relay.listen(0,'127.0.0.1',r);});
+   const address=relay.address();assert.ok(address&&typeof address!=='string');
+   const browserURL='http://127.0.0.1:'+address.port+'/viewer/index.html';
    try{
-    const ctx=await browser.newContext();
-    const load=async(page:Awaited<ReturnType<typeof ctx.newPage>>,reload=false)=>{
-     const registered=page.waitForResponse(r=>r.url().endsWith('/page-lifecycle')&&r.request().method()==='POST'&&r.status()===200);
-     if(reload)await page.reload();else await page.goto(url);
-     await registered;await page.waitForSelector('#fab-stage canvas');
-    };
-    const p=await ctx.newPage();await load(p);await load(p,true);
-    const q=await ctx.newPage();await load(q);
-    // Wait for actual delivery before destroying the document/context.
-    // Chromium may cancel a queued beacon if the whole browser is killed.
-    const leave=async(page:Awaited<ReturnType<typeof ctx.newPage>>)=>{
-     const closed=ctx.waitForEvent('response',{predicate:r=>r.url().endsWith('/page-lifecycle')&&r.request().method()==='POST'&&r.request().postDataJSON()?.event==='close'&&r.status()===200,timeout:20000});
-     await page.goto('about:blank');await closed;await page.close();
-    };
-    await leave(p);await delay(4200);await ping();
-    // A real heartbeat after 5s proves the surviving tab is registered.
-    const beat=q.waitForResponse(r=>r.url().endsWith('/page-lifecycle')&&r.status()===200,{timeout:12000});await beat;
-    // Explicit pagehide on navigation and then close the only remaining tab.
-    await leave(q);
-   }finally{await browser.close();}
+    const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+    try{
+     const ctx=await browser.newContext();
+     const load=async(page:Awaited<ReturnType<typeof ctx.newPage>>,reload=false)=>{
+      const prior=new Set(delivered.map(v=>v.id));
+      if(reload)await page.reload();else await page.goto(browserURL);
+      const active=await waitFor(()=>delivered.find(v=>v.event==='heartbeat'&&!prior.has(v.id))?.id,15000,'new document did not register');
+      await page.waitForSelector('#fab-stage canvas');return active;
+     };
+     const closed=async(id:string)=>{await waitFor(()=>delivered.some(v=>v.id===id&&v.event==='close')?true:undefined,15000,'pagehide notification did not reach host: '+id);};
+     const p=await ctx.newPage(),original=await load(p),pId=await load(p,true);await closed(original);
+     const q=await ctx.newPage(),qId=await load(q);
+     await p.goto('about:blank');await closed(pId);await p.close();
+     await delay(4200);await ping();
+     const before=delivered.filter(v=>v.id===qId&&v.event==='heartbeat').length;
+     await waitFor(()=>delivered.filter(v=>v.id===qId&&v.event==='heartbeat').length>before?true:undefined,12000,'surviving tab heartbeat missing');
+     await q.goto('about:blank');await closed(qId);await q.close();
+     // Keep the browser alive until the last close is processed and the
+     // native host stops; browser shutdown cannot discard a queued beacon.
+     await waitFor(()=>child.exitCode!==null||child.signalCode!==null?true:undefined,15000,'host did not auto-exit after delivered close events: '+JSON.stringify(delivered));
+    }finally{await browser.close();}
+   }finally{relay.closeAllConnections();await new Promise<void>(r=>relay.close(()=>r()));}
   }else{
    const a='aaaaaaaaaaaaaaaa',b='bbbbbbbbbbbbbbbb',fresh='cccccccccccccccc';
    await send(a,1,'heartbeat');await send(b,1,'heartbeat');await send(a,2,'close');
