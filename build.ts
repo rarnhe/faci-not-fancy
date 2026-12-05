@@ -11,7 +11,7 @@ const ROOT=fileURLToPath(new URL('.',import.meta.url)),DIST=join(ROOT,'dist');
 let browser:Promise<BrowserResources>|undefined;
 export function buildBrowserResources(){
  return browser??=(async()=>{
-  const output=await build({absWorkingDir:ROOT,entryPoints:['src/shared/cad_viewer.ts'],write:false,bundle:true,format:'esm',platform:'browser',target:'es2022',minify:true,legalComments:'inline'});
+  const output=await build({absWorkingDir:ROOT,entryPoints:['src/shared/browser/cad_viewer.ts'],write:false,bundle:true,format:'esm',platform:'browser',target:'es2022',minify:true,legalComments:'inline'});
   return {htmlPath:join(ROOT,'assets/index.html'),script:output.outputFiles[0].text};
  })();
 }

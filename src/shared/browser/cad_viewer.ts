@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {startPageLifecycle} from './page_lifecycle.ts';
 import {loadGifTexture,updateGifTextures} from './gif_texture.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rectangleHeight, rectangleSpecs, ellipseElevation, worldRectFromEmu, ellipseRadii } from './cad_geometry.ts';
+import { rectangleHeight, rectangleSpecs, ellipseElevation, worldRectFromEmu, ellipseRadii } from '../cad_geometry.ts';
 import {
   INITIAL_REFERENCE_SPLIT, selectOnButton, selectionParts, shapeAncestors, shapeLabel,
   pictureLayerScales, fitSvgPane, clampMainDivider, clampReferenceSplit,

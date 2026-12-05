@@ -1,6 +1,6 @@
 import {LIFECYCLE_CHECK_MS} from '../core/lifecycle.ts';
-import {base64,type Bytes,bytes} from '../core/binary.ts';
-import {readHttpRequest,wireResponse} from '../core/http-wire.ts';
+import {base64,type Bytes,bytes} from '../shared/binary.ts';
+import {readHttpRequest,wireResponse} from '../shared/http-wire.ts';
 import {json} from '../core/application.ts';
 import type {HttpHandler} from '../ports/http-port.ts';
 declare const ObjC:any;

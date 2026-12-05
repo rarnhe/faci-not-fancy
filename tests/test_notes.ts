@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync,statSync,cpSync,copyFileSync,symlinkSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync,statSync,realpathSync,cpSync,copyFileSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -61,7 +61,7 @@ test('real XLSX discovery registers only valid paired dates and catalog reads ex
 
 test('real Node entry creates headerless CSV in repository-root assets before browser opens', {timeout:45000}, async()=>{
  const repo=fileURLToPath(new URL('../',import.meta.url)),root=mkdtempSync(join(tmpdir(),'faci-node-root-'));
- const project=join(root,'project'),outside=join(root,'other cwd'),assets=join(project,'assets');
+ const project=join(realpathSync(root),'project'),outside=join(realpathSync(root),'other cwd'),assets=join(project,'assets');
  mkdirSync(assets,{recursive:true});mkdirSync(outside);
  // Isolated copy of sources; never touch the developer's actual engineering files.
  cpSync(join(repo,'src'),join(project,'src'),{recursive:true,filter:p=>p!==join(repo,'src','assets')});
@@ -77,9 +77,9 @@ test('real Node entry creates headerless CSV in repository-root assets before br
   const deadline=Date.now()+30000;let url:string|undefined;
   while(Date.now()<deadline){
    url=output.match(/http:\/\/127\.0\.0\.1:\d+\/viewer\/index\.html\?rev=\d+/)?.[0];
-   if(url||child.exitCode!==null)break;await delay(100);
+   if(url||child.exitCode!==null||child.signalCode!==null)break;await delay(100);
   }
-  assert.ok(url,'real Node host startup failed: '+output);
+  assert.ok(url,'real Node host startup failed (exit '+child.exitCode+', signal '+child.signalCode+'): '+output);
   assert.ok(existsSync(path),'startup must generate notes before any HTTP request');
   assert.equal(readFileSync(path,'utf8'),'\uFEFFA_MACHINE,'+DATE+',\r\nZ_MACHINE,'+DATE+',\r\n');
   assert.equal(existsSync(join(project,'src','assets','drawing.csv')),false);

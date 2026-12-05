@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
 import {deflateRawSync,constants} from 'node:zlib';
-import {utf8,utf8Text,base64,unbase64,sha256} from '../src/core/binary.ts';
-import {inflateRaw,unzipPackage} from '../src/core/zip.ts';
-import {exactAdd,exactSub,exactMul,roundRatio} from '../src/core/exact-integer.ts';
+import {utf8,utf8Text,base64,unbase64,sha256} from '../src/shared/binary.ts';
+import {inflateRaw,unzipPackage} from '../src/shared/zip.ts';
+import {exactAdd,exactSub,exactMul,roundRatio} from '../src/shared/exact-integer.ts';
 import {parsePackage} from '../src/core/xlsx_spatial.ts';
 import {createDomXmlPort} from '../src/adapters/dom-xml.ts';
-import {parseHttpRequest,readHttpRequest,wireResponse} from '../src/core/http-wire.ts';
+import {parseHttpRequest,readHttpRequest,wireResponse} from '../src/shared/http-wire.ts';
 import {json} from '../src/core/application.ts';
 import {gifWorkbook,zip} from './gif_workbook_fixture.ts';
 test('portable byte codecs and SHA256 match native Node reference',()=>{

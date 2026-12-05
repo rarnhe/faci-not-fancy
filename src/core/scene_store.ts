@@ -1,4 +1,4 @@
-import {sha256,utf8} from './binary.ts';
+import {sha256,utf8} from '../shared/binary.ts';
 import type {FilePort} from '../ports/file-port.ts';
 import {catalog,keyFor,labelFor,validName,timestampSeconds} from './cad_svg_catalog.ts';
 import type {CadState} from './cad_service.ts';

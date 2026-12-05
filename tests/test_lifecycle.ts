@@ -4,7 +4,7 @@ import {PageLifecycle,PAGE_STARTUP_MS,PAGE_TIMEOUT_MS,PAGE_CLOSE_GRACE_MS} from 
 import {createCoreApplication} from '../src/core/application.ts';
 import {createNodeFilePort} from '../src/adapters/node-fs.ts';
 import {createDomXmlPort} from '../src/adapters/dom-xml.ts';
-import {utf8} from '../src/core/binary.ts';
+import {utf8} from '../src/shared/binary.ts';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';

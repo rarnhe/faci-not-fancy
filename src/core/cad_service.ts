@@ -1,7 +1,7 @@
 import {selectWorkbookPath} from './workspace.ts';
-import {unzipPackage} from './zip.ts';
+import {unzipPackage} from '../shared/zip.ts';
 import {parsePackage} from './xlsx_spatial.ts';
-import {sha256,type Bytes} from './binary.ts';
+import {sha256,type Bytes} from '../shared/binary.ts';
 import type {FilePort} from '../ports/file-port.ts';
 import type {XmlPort} from '../ports/xml-port.ts';
 import type {Sheet} from '../shared/types.ts';

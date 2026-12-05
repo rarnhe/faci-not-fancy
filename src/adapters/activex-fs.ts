@@ -1,4 +1,4 @@
-import {utf8Text} from '../core/binary.ts';
+import {utf8Text} from '../shared/binary.ts';
 import type {FilePort,EntryKind,FileEntry} from '../ports/file-port.ts';
 declare const ActiveXObject:any;
 declare const Enumerator:any;

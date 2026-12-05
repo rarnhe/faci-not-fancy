@@ -1,4 +1,4 @@
-import {unbase64} from '../core/binary.ts';
+import {unbase64} from '../shared/binary.ts';
 import type {FilePort,EntryKind,FileEntry} from '../ports/file-port.ts';
 declare const ObjC:any;
 declare const $:any;

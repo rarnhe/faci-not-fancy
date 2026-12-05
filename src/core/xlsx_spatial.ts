@@ -1,5 +1,5 @@
-import {utf8Text,type Bytes} from './binary.ts';
-import {exactAdd,exactSub,exactMul,roundRatio} from './exact-integer.ts';
+import {utf8Text,type Bytes} from '../shared/binary.ts';
+import {exactAdd,exactSub,exactMul,roundRatio} from '../shared/exact-integer.ts';
 import type {XmlNode,XmlPort} from '../ports/xml-port.ts';
 import type {DrawingObject,Sheet} from '../shared/types.ts';
 import {rectangleSpecs, rectangleOverlap, ellipseRectangleRelation, worldRectFromEmu} from '../shared/cad_geometry.ts';

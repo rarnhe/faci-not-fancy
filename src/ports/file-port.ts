@@ -1,5 +1,5 @@
 /** Portable text/filesystem boundary, including classic WSH JScript. */
-import type {Bytes} from '../core/binary.ts';
+import type {Bytes} from '../shared/binary.ts';
 export type EntryKind='file'|'directory'|'symlink'|'other'|'missing';
 export interface FileEntry {name:string;kind:EntryKind}
 export interface FilePort {

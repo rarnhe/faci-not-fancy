@@ -58,8 +58,10 @@ Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 
 - src/hosts: node.ts, jxa.ts, wsh.ts
 - src/ports: 文件、XML、HTTP 数据接口
 - src/adapters: Node、Cocoa、ActiveX 文件及网络适配器（仅各宿主特有的代码）
-- src/core: 有界 ZIP/DEFLATE、精确十进制整数、XLSX、HTTP 路由、CAD 数据、频谱、场景及备注
-- src/shared: 共享几何、类型及浏览器渲染代码
+- src/core: FACInotFancy 专有业务逻辑（XLSX、HTTP 路由、CAD 数据、频谱、场景、备注、宿主启动及页面会话管理）
+- src/shared: 公共数据类型、几何、二进制、精确整数、ZIP/DEFLATE 与 HTTP 协议工具；browser/ 存放仅在浏览器执行的 CAD 渲染、UI、GIF 和页面心跳。
+
+依赖方向：Core 和浏览器均可复用 Shared 基础模块；Shared 基础模块不反向依赖 Core 或 browser/。平台 API 仍仅由 hosts/、adapters/ 提供。
 
 所有宿主使用同一个 TypeScript 几何核心；不用浮点近似代替原先 BigInt 的精确比例四舍六入五成双。ZIP 支持普通单磁盘 ZIP 的 stored/DEFLATE，校验 CRC32 和长度，拒绝加密、ZIP64 和超出大小限制的成员。浏览器仍负责 WebGL 绘制（WSH 本身没有 WebGL）。
 
@@ -196,8 +198,8 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 | `src/core/xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
 | `src/core/cad_service.ts`（校验由 XLSX 解析和共享几何模块负责） | CAD 数据组织与几何校验 |
 | `src/core/cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
-| `src/shared/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
-| `src/shared/cad_geometry.ts`、`src/shared/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
+| `src/shared/browser/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
+| `src/shared/cad_geometry.ts`、`src/shared/browser/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
 | `src/core/scene_store.ts` | 场景 JSON 校验及原子增量保存 |
 
 运行 Typescript 测试并生成报告：

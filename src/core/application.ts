@@ -3,7 +3,7 @@ import {CadState,extname} from './cad_service.ts';
 import {catalog,validName,csvFilesForKey} from './cad_svg_catalog.ts';
 import {sceneResponse,Conflict} from './scene_store.ts';
 import {annotateCatalog,refreshNotesSafely} from './notes_service.ts';
-import {utf8,utf8Text,type Bytes} from './binary.ts';
+import {utf8,utf8Text,type Bytes} from '../shared/binary.ts';
 import type {FilePort} from '../ports/file-port.ts';
 import type {XmlPort} from '../ports/xml-port.ts';
 import type {HttpRequest,HttpResponse,BrowserResources} from '../ports/http-port.ts';

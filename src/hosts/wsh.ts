@@ -1,7 +1,7 @@
 import {createActiveXFilePort} from '../adapters/activex-fs.ts';
 import {createActiveXXmlPort} from '../adapters/activex-xml.ts';
 import {serveActiveXHttp} from '../adapters/activex-http.ts';
-import {unbase64,utf8Text} from '../core/binary.ts';
+import {unbase64,utf8Text} from '../shared/binary.ts';
 import {runHost} from '../core/host.ts';
 declare const WScript:any;
 declare const ActiveXObject:any;

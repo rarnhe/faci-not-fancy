@@ -1,5 +1,5 @@
-import {base64,unbase64,bytes} from '../core/binary.ts';
-import {parseHttpRequest,wireResponse} from '../core/http-wire.ts';
+import {base64,unbase64,bytes} from '../shared/binary.ts';
+import {parseHttpRequest,wireResponse} from '../shared/http-wire.ts';
 import {json} from '../core/application.ts';
 import type {HttpHandler} from '../ports/http-port.ts';
 declare const ActiveXObject:any;

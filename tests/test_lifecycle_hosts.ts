@@ -57,11 +57,17 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
     };
     const p=await ctx.newPage();await load(p);await load(p,true);
     const q=await ctx.newPage();await load(q);
-    await p.close({runBeforeUnload:true});await delay(4200);await ping();
+    // Wait for actual delivery before destroying the document/context.
+    // Chromium may cancel a queued beacon if the whole browser is killed.
+    const leave=async(page:Awaited<ReturnType<typeof ctx.newPage>>)=>{
+     const closed=ctx.waitForEvent('response',{predicate:r=>r.url().endsWith('/page-lifecycle')&&r.request().method()==='POST'&&r.request().postDataJSON()?.event==='close'&&r.status()===200,timeout:20000});
+     await page.goto('about:blank');await closed;await page.close();
+    };
+    await leave(p);await delay(4200);await ping();
     // A real heartbeat after 5s proves the surviving tab is registered.
     const beat=q.waitForResponse(r=>r.url().endsWith('/page-lifecycle')&&r.status()===200,{timeout:12000});await beat;
     // Explicit pagehide on navigation and then close the only remaining tab.
-    await q.goto('about:blank');await q.close();
+    await leave(q);
    }finally{await browser.close();}
   }else{
    const a='aaaaaaaaaaaaaaaa',b='bbbbbbbbbbbbbbbb',fresh='cccccccccccccccc';
