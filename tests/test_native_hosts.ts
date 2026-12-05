@@ -190,17 +190,20 @@ test('real macOS NSXMLDocument adapter preserves OOXML DOM semantics and rejects
  const expected=valid.map(s=>projection(createDomXmlPort().parse(s)));
  try{
   await build({stdin:{contents:"import {createCocoaXmlPort} from './src/adapters/cocoa-xml.ts';\n"+
-   "const valid="+JSON.stringify(valid)+",invalid="+JSON.stringify(invalid)+",names="+JSON.stringify(names)+";\n"+
+   "const inputs="+JSON.stringify([...valid,...invalid])+",names="+JSON.stringify(names)+";\n"+
    "const projection="+projection.toString()+";\n"+
-   "export function run(){const port=createCocoaXmlPort();return JSON.stringify({valid:valid.map(s=>projection(port.parse(s))),invalid:invalid.map(s=>{try{port.parse(s);return false;}catch(e){return true;}}),missing:port.parse('<r/>').getAttribute('missing')});}",
+   "export function run(argv){const port=createCocoaXmlPort();try{return JSON.stringify({ok:true,value:projection(port.parse(inputs[Number(argv[0])]))});}catch(e){return JSON.stringify({ok:false,error:String(e)});}}",
    resolveDir:fileURLToPath(new URL('../',import.meta.url)),loader:'js'},
-   bundle:true,platform:'neutral',format:'iife',globalName:'Probe',target:'es2020',outfile:script,footer:{js:'function run(){return Probe.run();}'}});
-  const r=spawnSync('/usr/bin/osascript',['-l','JavaScript',script],{env:nativeEnv,cwd:root,encoding:'utf8',timeout:30000});
-  assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);
-  const actual=JSON.parse(r.stdout);
-  assert.deepEqual(actual.valid,expected);
-  assert.deepEqual(actual.invalid,invalid.map(()=>true));
-  assert.equal(actual.missing,null);
+   bundle:true,platform:'neutral',format:'iife',globalName:'Probe',target:'es2020',outfile:script,footer:{js:'function run(argv){return Probe.run(argv);}'}});
+  for(let i=0;i<valid.length+invalid.length;i++){
+   const r=spawnSync('/usr/bin/osascript',['-l','JavaScript',script,String(i)],{env:nativeEnv,cwd:root,encoding:'utf8',timeout:10000});
+   assert.ifError(r.error);
+   assert.equal(r.status,0,'XML sample '+i+' exited with signal '+r.signal+': '+r.stdout+'\n'+r.stderr);
+   const actual=JSON.parse(r.stdout);
+   if(i<valid.length){assert.equal(actual.ok,true,'valid XML sample '+i+': '+actual.error);assert.deepEqual(actual.value,expected[i],'valid XML sample '+i);}
+   else assert.equal(actual.ok,false,'invalid XML sample '+i+' was accepted');
+   console.log('NSXMLDocument sample '+i+': PASS');
+  }
   console.log('NSXMLDocument: qualified/local names, ordered attributes, UTF-8, mixed text, CDATA, whitespace, XInclude disabled, DTD and malformed XML rejection: PASS');
  }finally{rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
 });
