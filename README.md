@@ -179,7 +179,7 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 npm test
 ```
 
-与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04/Node.js 24 和 Windows/Node.js 24 运行，并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。通过与失败都自动生成并上传 `test_report.md`；main 的自动报告回写不会再次触发 CI。
+与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04/Node.js 24 和 Windows/Node.js 24 运行，并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用 Node 启动 main.js，验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
 
 **真实 XLSX 内嵌图片与图元的相对位置，以及右侧两张 SVG 的叠加效果仍需要 Windows 浏览器视觉验证**，CI 无法代替实际资源检查。
 
