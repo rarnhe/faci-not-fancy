@@ -22,7 +22,7 @@ test('release build preserves local assets and excludes source, dependencies and
   await buildRelease();
   assert.equal(readFileSync(join(marker,'scene.json'),'utf8'),'{"local":true}');
   assert.equal(existsSync(join(DIST,'assets',source.split(/[\\/]/).at(-1)!)),false);
-  for(const name of ['main.js','cad_viewer.js','index.html','package.json','assets/README.md'])
+  for(const name of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','assets/README.md'])
    assert.ok(statSync(join(DIST,name)).size>0,name);
   assert.equal(JSON.parse(readFileSync(join(DIST,'package.json'),'utf8')).type,'module');
   for(const name of ['node_modules','src','main.ts','build.ts','tests'])

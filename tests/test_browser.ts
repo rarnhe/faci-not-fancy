@@ -70,3 +70,49 @@ test('real embedded GIFs animate the CAD WebGL texture and respect finite playba
   }finally{await browser.close();}
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
 });
+
+import {prepare,DATE,MANUAL} from './notes_fixture.ts';
+import {parseNotes,serializeNotes} from '../src/core/notes.ts';
+import {readFileSync} from 'node:fs';
+
+test('real browser displays edited CSV note and never the legacy ellipse ALT description',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-note-ui-'));prepare(root);
+ const {server}=await createApplication(root);
+ try{
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+  const path=join(root,'drawing.csv'),rows=parseNotes(readFileSync(path,'utf8'));
+  rows.find(r=>r.folder==='Z_MACHINE'&&r.timestamp===DATE)!.note=MANUAL;
+  writeFileSync(path,serializeNotes(rows));
+  const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  try{
+   const page=await browser.newPage({viewport:{width:1200,height:800}}),errors:string[]=[];
+   page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
+   const point=async()=>page.evaluate(async()=>{
+    const path='/viewer/cad_viewer.js';const {layers}=await import(path);const l=layers[0];
+    const m=l?.hoverable.find((m:any)=>m.userData.cadObject.shape_kind==='ellipse');
+    if(!m)return null;
+    l.scene.updateMatrixWorld(true);l.camera.updateMatrixWorld(true);
+    const v=m.getWorldPosition(l.camera.position.clone()).project(l.camera),r=l.renderer.domElement.getBoundingClientRect();
+    return {x:r.left+(v.x+1)*r.width/2,y:r.top+(1-v.y)*r.height/2};
+   });
+   let xy=await point();const deadline=Date.now()+15000;
+   while(!xy&&Date.now()<deadline){await delay(100);xy=await point();}
+   assert.ok(xy);
+   const note=page.locator('#fab-stage .cad-axis-description');
+   const openDate=async()=>{
+    await page.mouse.click(xy!.x,xy!.y,{button:'right'});
+    await page.locator('#fab-stage .cad-context-menu button[data-timestamp="'+DATE+'"]').click({timeout:10000});
+   };
+   await openDate();assert.equal(await note.textContent(),MANUAL);assert.equal(await note.isVisible(),true);
+   await page.keyboard.press('Escape');
+   rows.find(r=>r.folder==='Z_MACHINE'&&r.timestamp===DATE)!.note='外部 CSV 已修改';
+   writeFileSync(path,serializeNotes(rows));
+   await openDate();assert.equal(await note.textContent(),'外部 CSV 已修改');
+   await page.keyboard.press('Escape');
+   rows.find(r=>r.folder==='Z_MACHINE'&&r.timestamp===DATE)!.note='';
+   writeFileSync(path,serializeNotes(rows));
+   await openDate();assert.equal(await note.textContent(),'');assert.equal(await note.isVisible(),false);
+   assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+ }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
+});

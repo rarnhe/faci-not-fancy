@@ -9,8 +9,11 @@ export function validKeys(c:Catalog):NoteKey[]{
 }
 export function discoverNotes(state:CadState,fs:FilePort=createNodeFilePort()):NoteKey[]{
  const keys:NoteKey[]=[];
+ // One directory listing per machine per full scan, even with many ellipses.
+ const listings=new Map<string,ReturnType<FilePort['listEntries']>>();
+ const scanPort:FilePort={...fs,listEntries(path){let entries=listings.get(path);if(!entries){entries=fs.listEntries(path);listings.set(path,entries);}return entries;}};
  for(let i=0;i<state.sheets.length;i++)for(let j=0;j<state.sheets[i].objects.length;j++){
-  if(state.sheets[i].objects[j].shape_kind==='ellipse')keys.push(...validKeys(catalog(state.root,state.sheets,i,j,fs)));
+  if(state.sheets[i].objects[j].shape_kind==='ellipse')keys.push(...validKeys(catalog(state.root,state.sheets,i,j,scanPort)));
  }
  return keys;
 }
