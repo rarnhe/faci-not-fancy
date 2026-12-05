@@ -45,7 +45,9 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
   run('--sync-notes');
   assert.ok(readFileSync(notePath,'utf8').startsWith('\uFEFFA_MACHINE,'),'native CSV has no header');
   const first=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(first,[{folder:'A_MACHINE',timestamp:DATE,note:''},{folder:'Z_MACHINE',timestamp:DATE,note:''}]);
-  first[1].note=MANUAL;writeFileSync(notePath,serializeNotes(first));pair(assets,'Z_MACHINE',EARLIER);
+  first[1].note=MANUAL;writeFileSync(notePath,'\uFEFF文本框,时间,备注\r\n'+serializeNotes(first).slice(1));
+  run('--sync-notes');assert.equal(readFileSync(notePath,'utf8'),serializeNotes(first),'native old header migration preserves notes without new keys');
+  pair(assets,'Z_MACHINE',EARLIER);
   run('--sync-notes');const second=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(second.map(r=>[r.folder,r.timestamp,r.note]),[['A_MACHINE',DATE,''],['Z_MACHINE',EARLIER,''],['Z_MACHINE',DATE,MANUAL]]);
   const before=readFileSync(notePath);run('--sync-notes');assert.deepEqual(readFileSync(notePath),before);
   const child=spawn(executable,[...args,...(mode==='automator'?[assets]:['--no-browser','--port','0'])],{env:nativeEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});

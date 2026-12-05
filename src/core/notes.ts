@@ -37,9 +37,10 @@ function parseFields(raw:string):string[][]{
  if(field||closed||row.length)pushRow();
  return rows;
 }
-export function parseNotes(raw:string):NoteRow[]{
- const fields=parseFields(raw),out:NoteRow[]=[];const seen:{[key:string]:boolean}={};
- if(fields.length&&fields[0].join(',')===LEGACY_NOTE_HEADER.join(','))fields.shift();
+function hasLegacyHeader(fields:string[][]){return fields.length>0&&fields[0].length===3&&fields[0].join(',')===LEGACY_NOTE_HEADER.join(',');}
+function parseRows(fields:string[][]):NoteRow[]{
+ const out:NoteRow[]=[];const seen:{[key:string]:boolean}={};
+ if(hasLegacyHeader(fields))fields=fields.slice(1);
  for(let i=0;i<fields.length;i++){
   const f=fields[i];if(f.length===1&&!f[0])continue;
   if(f.length!==3)throw Error('Notes CSV must contain exactly three columns');
@@ -50,6 +51,7 @@ export function parseNotes(raw:string):NoteRow[]{
  }
  return out;
 }
+export function parseNotes(raw:string):NoteRow[]{return parseRows(parseFields(raw));}
 function field(s:string){return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
 export function serializeNotes(rows:NoteRow[]):string{
  const sorted=rows.slice().sort((a,b)=>cmp(a.folder,b.folder)||cmp(a.timestamp,b.timestamp));
@@ -71,8 +73,8 @@ export function syncNotes(fs:FilePort,path:string,keys:NoteKey[]):NoteRow[]{
  const kind=fs.stat(path);
  if(kind!=='missing'&&kind!=='file')throw Error('Invalid notes CSV path: '+path);
  const raw=kind==='missing'?null:fs.readText(path);
- const old=raw===null?[]:parseNotes(raw),rows=mergeNotes(old,keys);
- const legacy=raw!==null&&parseFields(raw).length>0&&parseFields(raw)[0].join(',')===LEGACY_NOTE_HEADER.join(',');
+ const fields=raw===null?[]:parseFields(raw),legacy=hasLegacyHeader(fields);
+ const old=parseRows(fields),rows=mergeNotes(old,keys);
  if(rows.length!==old.length||legacy)fs.replaceText(path,serializeNotes(rows),raw);
  return rows;
 }
