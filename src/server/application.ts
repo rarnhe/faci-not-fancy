@@ -4,6 +4,7 @@ import {join,extname} from 'node:path';
 import {spawn} from 'node:child_process';
 import {CadState} from './cad_service.ts';
 import {catalog,validName,csvFilesForKey} from './cad_svg_catalog.ts';
+import {annotateCatalog,refreshNotesSafely} from './notes_service.ts';
 import {sceneResponse,Conflict} from './scene_store.ts';
 const json=(res:ServerResponse,value:unknown,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};
 const data=(res:ServerResponse,value:Buffer,type:string)=>{res.writeHead(200,{'Content-Type':type});res.end(value);};
@@ -11,6 +12,8 @@ function asset(root:string,parts:string[]){if(parts.length<1||parts.length>2||!p
 async function body(req:IncomingMessage){const chunks:Buffer[]=[];let n=0;for await(const c of req){const b=Buffer.from(c);n+=b.length;if(n>2*1024*1024)throw Error('request exceeds 2 MiB');chunks.push(b)}return JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown;}
 export async function createApplication(root:string,dist:string){
  const state=new CadState(root);await state.refresh(true);
+ refreshNotesSafely(state);let lastNotesScan=Date.now();
+ const refresh=async()=>{await state.refresh();if(!state.warning&&Date.now()-lastNotesScan>=5000){lastNotesScan=Date.now();refreshNotesSafely(state);}};
  const server=createServer(async(req,res)=>{res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Cross-Origin-Resource-Policy','same-origin');
  try{
  if(!req.headers.host||!/^((127\.0\.0\.1|localhost)(:\d+)?|\[::1\](:\d+)?)$/i.test(req.headers.host)){json(res,{error:'invalid host'},403);return}
@@ -18,9 +21,9 @@ export async function createApplication(root:string,dist:string){
  if(method!=='GET'&&!(method==='POST'&&p==='/viewer/scenes.json')){json(res,{error:'method not allowed'},405);return}
  if(p==='/'){res.writeHead(302,{Location:'/viewer/index.html'});res.end();return}
  if(p==='/viewer/index.html'||p==='/viewer/cad_viewer.js'){const html=p.endsWith('.html');data(res,readFileSync(join(dist,html?'index.html':'cad_viewer.js')),html?'text/html; charset=utf-8':'text/javascript; charset=utf-8');return}
- if(p==='/viewer/cad-layout.json'||p==='/viewer/workbook-status.json'){await state.refresh();json(res,p.endsWith('cad-layout.json')?state.getManifest():{content_revision:state.revision,reload_warning:state.warning});return}
+ if(p==='/viewer/cad-layout.json'||p==='/viewer/workbook-status.json'){await refresh();json(res,p.endsWith('cad-layout.json')?state.getManifest():{content_revision:state.revision,reload_warning:state.warning});return}
  const img=p.match(/^\/viewer\/cad-image\/(\d+)\/(\d+)$/);if(img){const v=state.image(Number(img[1]),Number(img[2]));data(res,v.bytes,v.type);return}
- const cat=p.match(/^\/viewer\/cad-svg-catalog\/(\d+)\/(\d+)$/);if(cat){await state.refresh();const gen=req.headers['x-cad-generation'];if(gen!==undefined&&gen!==String(state.generation)){json(res,{error:'workbook updated'},409);return}json(res,catalog(root,state.sheets,Number(cat[1]),Number(cat[2])));return}
+ const cat=p.match(/^\/viewer\/cad-svg-catalog\/(\d+)\/(\d+)$/);if(cat){await state.refresh();const gen=req.headers['x-cad-generation'];if(gen!==undefined&&gen!==String(state.generation)){json(res,{error:'workbook updated'},409);return}json(res,annotateCatalog(state,catalog(root,state.sheets,Number(cat[1]),Number(cat[2]))));return}
  if(p==='/viewer/csv-files'){await state.refresh();json(res,{files:csvFilesForKey(root,state.sheets,u.searchParams.get('key')??'')});return}
  if(p==='/viewer/scenes.json'){if(method==='POST'){if(!req.headers['content-type']?.startsWith('application/json')){json(res,{error:'JSON required'},415);return}const origin=req.headers.origin;if(origin&&origin!=='http://'+req.headers.host){json(res,{error:'cross origin'},403);return}const v=await body(req);await state.refresh();json(res,sceneResponse(state,v));}else{await state.refresh();json(res,sceneResponse(state));}return}
  if(p.startsWith('/viewer/assets/')){const f=asset(root,p.slice('/viewer/assets/'.length).split('/').map(decodeURIComponent));const svg=extname(f).toLowerCase()==='.svg';if(svg)res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");data(res,readFileSync(f),svg?'image/svg+xml':'text/csv; charset=utf-8');return}

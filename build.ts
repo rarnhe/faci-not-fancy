@@ -16,7 +16,7 @@ export async function buildRelease(){
  // Bundle all runtime packages. CJS dependencies such as yauzl still use
  // Node's built-in require(); createRequire makes that available in ESM.
  await build({
-  absWorkingDir:ROOT,entryPoints:['src/server/release.ts'],outfile:'dist/main.js',
+  absWorkingDir:ROOT,entryPoints:['src/hosts/node-release.ts'],outfile:'dist/main.js',
   bundle:true,platform:'node',target:'node24',format:'esm',packages:'bundle',
   banner:{js:"import { createRequire as __faciCreateRequire } from 'node:module'; const require = __faciCreateRequire(import.meta.url);"},
  });

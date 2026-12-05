@@ -10,7 +10,7 @@ export interface DrawingObject {
  shape_kind?:'textbox'|'rectangle'|'ellipse'|'other';text?:string;
  alt_text?:{description:string;title:string};colors?:Paint;
  outline_status?:'none'|'unresolved'|'color';outline_width_px?:number|null;
- time_descriptions?:Record<string,string>;text_layout?:unknown;
+ text_layout?:unknown;
 }
 export interface Sheet {sheet:string;objects:DrawingObject[]}
 export interface Pair {psd:string;octave:string}

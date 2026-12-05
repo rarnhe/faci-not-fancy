@@ -1,9 +1,9 @@
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {createApplication as createServerApplication,startApplication} from './src/server/application.ts';
-import {buildRelease} from './build.ts';
+import {createApplication as createServerApplication,startApplication} from '../server/application.ts';
+import {buildRelease} from '../../build.ts';
 
-const ROOT=fileURLToPath(new URL('.',import.meta.url));
+const ROOT=fileURLToPath(new URL('../../',import.meta.url));
 const ASSETS=join(ROOT,'src','assets');
 const DIST=join(ROOT,'dist');
 // Source entry is for development; exported factory also supports test fixtures.

@@ -1,12 +1,13 @@
-import {readdirSync,lstatSync,realpathSync} from 'node:fs';
-import {join} from 'node:path';
+import type {FilePort} from '../ports/file-port.ts';
+import {createNodeFilePort} from '../adapters/node-fs.ts';
+import {validTimestamp} from '../core/notes.ts';
 import {ellipseRectangleRelation,worldRectFromEmu} from '../shared/cad_geometry.ts';
 import type {Sheet,DrawingObject,Axis,Catalog,MeasurementKey} from '../shared/types.ts';
 const axes:Axis[]=['X','Y','Z'];
 const stamps=(s:string)=>[...s.matchAll(/_(\d{14})(?=_)/g)].map(m=>m[1]);
 const csvStamps=(s:string)=>[...s.matchAll(/(?<!\d)\d{14}(?!\d)/g)].map(m=>m[0]);
 const directions=(s:string)=>[...s.matchAll(/(?:^|[_-])\+([XYZ])(?=[_.-])/gi)].map(m=>m[1].toUpperCase());
-export function timestampSeconds(s:string):number|undefined{if(!/^\d{14}$/.test(s))return;const iso=s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8)+'T'+s.slice(8,10)+':'+s.slice(10,12)+':'+s.slice(12)+'Z';const ms=Date.parse(iso);if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,19)!==iso.slice(0,19))return;return ms/1000;}
+export function timestampSeconds(s:string):number|undefined{if(!validTimestamp(s))return;const iso=s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8)+'T'+s.slice(8,10)+':'+s.slice(10,12)+':'+s.slice(12)+'Z';const ms=Date.parse(iso);if(!Number.isFinite(ms)||new Date(ms).toISOString().slice(0,19)!==iso.slice(0,19))return;return ms/1000;}
 export function csvRank(file:string,date:string){const t=timestampSeconds(date);if(t===undefined)return;const d=csvStamps(file).map(timestampSeconds).filter((v):v is number=>v!==undefined).map(v=>t-v).filter(v=>v>=0&&v<60);return d.length?Math.min(...d):undefined;}
 export function companionKey(file:string,psd=false){let s=file.replace(/(?<!\d)\d{14}(?!\d)/g,'');if(psd){const re=/(?<![A-Za-z0-9])PSD(?![A-Za-z0-9])/gi;if([...s.matchAll(re)].length!==1)return;s=s.replace(re,'Time');}return s.toLowerCase();}
 const compare=(a:string,b:string)=>a.toLowerCase()<b.toLowerCase()?-1:a.toLowerCase()>b.toLowerCase()?1:a<b?-1:a>b?1:0;
@@ -15,18 +16,18 @@ export const validName=(s:string)=>!!s&&s!=='.'&&s!=='..'&&!/[\\/:\x00]/.test(s)
 export function nameMatches(file:string,id:string){if(!id)return false;const lower=file.toLowerCase(),needle=id.toLowerCase();let i=lower.indexOf(needle);while(i>=0){if(!/[a-z0-9]/i.test(file[i-1]??'')&&!/[a-z0-9]/i.test(file[i+id.length]??''))return true;i=lower.indexOf(needle,i+1)}return false;}
 const url=(folder:string,f:string)=>'/viewer/assets/'+encodeURIComponent(folder)+'/'+encodeURIComponent(f);
 function spec(o:DrawingObject){const rect=worldRectFromEmu(o);return {rect,centerX:rect.x+rect.width/2,centerY:rect.y-rect.height/2,depth:0,label:o.text||o.name};}
-export function catalog(root:string,sheets:Sheet[],i:number,j:number):Catalog{
+export function catalog(root:string,sheets:Sheet[],i:number,j:number,fs:FilePort=createNodeFilePort()):Catalog{
  const sheet=sheets[i],o=sheet?.objects[j];if(!o||o.shape_kind!=='ellipse')throw Error('Unknown ellipse');const objs=sheet.objects;
  const parents=objs.filter(v=>v.shape_kind==='textbox'&&ellipseRectangleRelation(o,worldRectFromEmu,spec(v))==='inside').sort((a,b)=>a.bounds_emu.width*a.bounds_emu.height-b.bounds_emu.width*b.bounds_emu.height);
  const rects=objs.filter(v=>v.shape_kind==='rectangle'&&ellipseRectangleRelation(o,worldRectFromEmu,spec(v))!=='outside');if(rects.length>1)throw Error('Multiple rectangles');
  const rect=rects[0],folder=parents[0]?.text?.trim()??'',rectangle=rect?.text?.trim()??'',ellipse=o.text?.trim()||o.name,search_identifier=rect?rectangle:folder;
  const out:Catalog={folder,sheet:sheet.sheet,rectangle,ellipse,identifier:rect?rectangle:ellipse,search_identifier,target_kind:rect?'rectangle':'ellipse',dates:[],pairs:{},csv_files:{},time_descriptions:{}};
  if(!validName(folder)||!search_identifier)return out;
- const dir=join(root,folder);try{const st=lstatSync(dir);if(!st.isDirectory()||st.isSymbolicLink()||realpathSync(dir)!==join(realpathSync(root),folder))return out;}catch{return out}
- const names=readdirSync(dir,{withFileTypes:true}).filter(e=>e.isFile()&&!e.isSymbolicLink()&&nameMatches(e.name,search_identifier)).map(e=>e.name).sort(compare);
+ const dir=fs.join(root,folder);if(fs.stat(dir)!=='directory')return out;
+ const names=fs.listEntries(dir).filter(e=>e.kind==='file'&&nameMatches(e.name,search_identifier)).map(e=>e.name).sort(compare);
  const svgs=names.filter(f=>/\.svg$/i.test(f)),csvs=names.filter(f=>/\.csv$/i.test(f));
  out.dates=[...new Set(svgs.flatMap(stamps).filter(s=>timestampSeconds(s)!==undefined))].sort();
- for(const date of out.dates){out.pairs[date]={};out.csv_files[date]={};if(o.time_descriptions?.[date])out.time_descriptions[date]=o.time_descriptions[date];for(const axis of axes){const found=svgs.filter(f=>stamps(f).includes(date)&&directions(f).includes(axis));const psd=found.filter(f=>/_PSD\.svg$/i.test(f)),oct=found.filter(f=>/_1-3-Octave\.svg$/i.test(f));if(psd.length!==1||oct.length!==1)continue;out.pairs[date][axis]={psd:url(folder,psd[0]),octave:url(folder,oct[0])};out.csv_files[date][axis]=selectCsv(csvs,date,axis).map(f=>({name:f,url:url(folder,f)}));}}
+ for(const date of out.dates){out.pairs[date]={};out.csv_files[date]={};for(const axis of axes){const found=svgs.filter(f=>stamps(f).includes(date)&&directions(f).includes(axis));const psd=found.filter(f=>/_PSD\.svg$/i.test(f)),oct=found.filter(f=>/_1-3-Octave\.svg$/i.test(f));if(psd.length!==1||oct.length!==1)continue;out.pairs[date][axis]={psd:url(folder,psd[0]),octave:url(folder,oct[0])};out.csv_files[date][axis]=selectCsv(csvs,date,axis).map(f=>({name:f,url:url(folder,f)}));}}
  return out;
 }
 export function keyFor(c:Catalog,timestamp:string,axis:Axis){const k:MeasurementKey={folder:c.folder,match:c.search_identifier,timestamp,axis};return JSON.stringify(k);}
