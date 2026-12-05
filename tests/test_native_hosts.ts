@@ -19,19 +19,19 @@ import {PSD_FIXTURE,OCTAVE_FIXTURE,buildEmbeddedFixture} from './embedded_fixtur
 import {chromium} from 'playwright';
 const DIST=fileURLToPath(new URL('../dist/',import.meta.url));
 const windows=process.platform==='win32',mac=process.platform==='darwin';
-const modes=windows?['wsh']:mac?['osascript','automator']:[];
+const modes=windows?['cscript']:mac?['osascript']:[];
 const nativeEnv:NodeJS.ProcessEnv={...process.env,FACI_NO_BROWSER:'1',PORT:'0',PATH:windows?join(process.env.SystemRoot||'C:\\Windows','System32')+';'+(process.env.SystemRoot||'C:\\Windows'):'/usr/bin:/bin:/usr/sbin:/sbin',NODE_PATH:'',NODE_OPTIONS:''};
 delete nativeEnv.FACI_ASSETS;delete nativeEnv.FACI_NODE;
 for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD with no Node in PATH or sibling files',async()=>{
- const root=mkdtempSync(join(tmpdir(),'faci-native-')),release=join(root,'portable app'),outside=join(root,'other cwd'),assets=windows?release:join(release,'assets');
+ const root=mkdtempSync(join(tmpdir(),'faci-native-')),release=join(root,'portable app'),outside=join(root,'other cwd'),assets=release;
  mkdirSync(assets,{recursive:true});mkdirSync(outside);
  const name='FACInotFancy_'+mode+'.js',script=join(release,name);
- if(windows){const output=join(root,'fixture-build');await buildEmbeddedFixture(output);copyFileSync(join(output,name),script);}else{copyFileSync(join(DIST,name),script);copyFileSync(join(DIST,'assets','index.html'),join(assets,'index.html'));}
+ const outputDir=join(root,'fixture-build');await buildEmbeddedFixture(outputDir);copyFileSync(join(outputDir,name),script);
  prepare(assets);
  const workbook=gifWorkbook(true,true),xlsx=join(assets,'drawing.xlsx');writeFileSync(xlsx,workbook);
  const notePath=join(assets,'drawing.csv'),svg='<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="white"/></svg>';
- if(!windows){writeFileSync(join(assets,'PSD_base.svg'),svg);writeFileSync(join(assets,'1-3-Octave_base.svg'),svg);}writeFileSync(join(assets,'Z_MACHINE','Z_MACHINE_'+DATE+'_+X_PSD.csv'),'x,y\n1,2\n');
- assert.deepEqual(readdirSync(release).sort(),(windows?['drawing.xlsx','A_MACHINE','Z_MACHINE',name]:['assets',name]).sort());
+ writeFileSync(join(assets,'Z_MACHINE','Z_MACHINE_'+DATE+'_+X_PSD.csv'),'x,y\n1,2\n');
+ assert.deepEqual(readdirSync(release).sort(),['drawing.xlsx','A_MACHINE','Z_MACHINE',name].sort());
  const executable=windows?join(process.env.SystemRoot||'C:\\Windows','System32','cscript.exe'):'/usr/bin/osascript';
  const args=windows?['//nologo','//E:JScript',script]:['-l','JavaScript',script];
  const run=(...extra:string[])=>{const r=spawnSync(executable,[...args,...extra],{env:nativeEnv,cwd:outside,encoding:'utf8',timeout:60000,windowsHide:true});assert.ifError(r.error);assert.equal(r.status,0,JSON.stringify({stdout:r.stdout,stderr:r.stderr}));assert.match(r.stdout+r.stderr,/OK/);};
@@ -53,8 +53,8 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
   pair(assets,'Z_MACHINE',EARLIER);
   run('--sync-notes');const second=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(second.map(r=>[r.folder,r.timestamp,r.note]),[['A_MACHINE',DATE,''],['Z_MACHINE',EARLIER,''],['Z_MACHINE',DATE,MANUAL]]);
   const before=readFileSync(notePath);run('--sync-notes');assert.deepEqual(readFileSync(notePath),before);
-  if(windows)rmSync(notePath); // prove normal startup creates sibling CSV too
-  const child=spawn(executable,[...args,...(mode==='automator'?[assets]:['--no-browser','--port','0'])],{env:nativeEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
+  rmSync(notePath); // prove normal startup creates sibling CSV too
+  const child=spawn(executable,[...args,'--no-browser','--port','0'],{env:nativeEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
   let output='';child.stdout.on('data',b=>output+=String(b));child.stderr.on('data',b=>output+=String(b));
   try{
    const deadline=Date.now()+30000;let url:string|undefined;
@@ -63,13 +63,13 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    const get=async(path:string)=>{const res=await fetch(base+path,{signal:AbortSignal.timeout(20000)});assert.equal(res.status,200,path+' '+(res.ok?'':await res.clone().text()));return res;};
    const manifest=await (await get('/viewer/cad-layout.json')).json();
    assert.equal(manifest.workbook,'drawing.xlsx');assert.equal(manifest.layers.length,2);
-   const resources=await buildBrowserResources(),htmlBytes=readFileSync(join(DIST,'assets','index.html'));
-   if(windows){assert.ok(existsSync(notePath),'startup must write sibling CSV');assert.deepEqual(parseNotes(readFileSync(notePath,'utf8')),second.map(r=>({...r,note:''})));writeFileSync(notePath,before);}
-   const expectedResources=windows?{...resources,embedded:{html:htmlBytes,psd:PSD_FIXTURE,octave:OCTAVE_FIXTURE}}:resources;
+   const resources=await buildBrowserResources(),htmlBytes=readFileSync(new URL('../assets/index.html',import.meta.url));
+   {assert.ok(existsSync(notePath),'startup must write sibling CSV');assert.deepEqual(parseNotes(readFileSync(notePath,'utf8')),second.map(r=>({...r,note:''})));writeFileSync(notePath,before);}
+   const expectedResources={...resources,embedded:{html:htmlBytes,psd:PSD_FIXTURE,octave:OCTAVE_FIXTURE}};
    const reference=createCoreApplication(assets,createNodeFilePort(),createDomXmlPort(),expectedResources).state.getManifest();
    assert.deepEqual(manifest,reference,'native ZIP/XML/geometry must equal Node manifest');
    const image=await get(manifest.layers[0].objects[0].image_url!);assert.equal(image.headers.get('content-type'),'image/gif');assert.deepEqual(Buffer.from(await image.arrayBuffer()),loopingGif);
-   if(windows){
+   {
     assert.deepEqual(Buffer.from(await (await get('/viewer/index.html')).arrayBuffer()),htmlBytes);
     assert.deepEqual(Buffer.from(await (await get('/viewer/assets/PSD_base.svg')).arrayBuffer()),PSD_FIXTURE);
     assert.deepEqual(Buffer.from(await (await get('/viewer/assets/1-3-Octave_base.svg')).arrayBuffer()),OCTAVE_FIXTURE);
@@ -79,12 +79,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
     assert.deepEqual(Buffer.from(await (await get('/viewer/assets/PSD_base.svg')).arrayBuffer()),PSD_FIXTURE);
     assert.deepEqual(Buffer.from(await (await get('/viewer/assets/1-3-Octave_base.svg')).arrayBuffer()),OCTAVE_FIXTURE);
     for(const file of ['index.html','PSD_base.svg','1-3-Octave_base.svg'])rmSync(join(release,file));
-    console.log('WSH embedded static resources match build inputs byte-for-byte; same-directory data without assets: PASS');
-   }else{
-    const html=readFileSync(join(assets,'index.html'),'utf8');assert.equal(await (await get('/viewer/index.html')).text(),html);
-    writeFileSync(join(assets,'index.html'),html+'\n<!-- runtime asset edit -->');
-    assert.equal(await (await get('/viewer/index.html')).text(),html+'\n<!-- runtime asset edit -->');
-    writeFileSync(join(assets,'index.html'),html);
+    console.log(mode+' embedded static resources match build inputs byte-for-byte; same-directory data without assets: PASS');
    }
    assert.equal(await (await get('/viewer/cad_viewer.js')).text(),resources.script);
    const cat=await (await get('/viewer/cad-svg-catalog/0/2')).json();assert.equal(cat.time_descriptions[DATE],MANUAL);assert.ok(cat.pairs[DATE].X);
@@ -102,7 +97,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    const update=second.slice();update[2].note='原生 HTTP 备注';writeFileSync(notePath,serializeNotes(update));
    assert.equal((await (await get('/viewer/cad-svg-catalog/0/2')).json()).time_descriptions[DATE],'原生 HTTP 备注');
    assert.deepEqual(readFileSync(xlsx),workbook);assert.deepEqual(readdirSync(outside),[]);
-   if(windows)assert.deepEqual(readdirSync(release).sort(),[name,'A_MACHINE','Z_MACHINE','drawing.xlsx','drawing.csv','drawing.json'].sort());
+   assert.deepEqual(readdirSync(release).sort(),[name,'A_MACHINE','Z_MACHINE','drawing.xlsx','drawing.csv','drawing.json'].sort());
    // Actual WebGL browser connected directly to the native Windows service.
    if(windows){
     const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -125,8 +120,8 @@ if(!modes.length)test('native runtime test requires Windows or macOS',{skip:true
 test('Windows double-click host uses hidden Run/WinHTTP and releases the transport when the host exits',{skip:!windows,timeout:90000},async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-hidden-')),temp=join(root,'tmp');
  mkdirSync(temp);
- const script=join(root,'FACInotFancy_wsh.js');
- copyFileSync(join(DIST,'FACInotFancy_wsh.js'),script);
+ const script=join(root,'FACInotFancy_cscript.js');
+ copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);
  const source=readFileSync(script,'ascii');
  assert.ok(!/\.Exec\s*\(|\[['"]Exec['"]\]\s*\(/.test(source),'host must not call WshShell.Exec');
  assert.match(source,/WinHttp\.WinHttpRequest\.5\.1/);
@@ -153,7 +148,7 @@ test('Windows double-click host uses hidden Run/WinHTTP and releases the transpo
   assert.equal(handshake.port,port);
   const manifest=await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(15000)});
   assert.equal(manifest.status,200);assert.equal((await manifest.json()).workbook,null);
-  assert.equal(await (await fetch(base+'/viewer/index.html')).text(),readFileSync(join(DIST,'assets','index.html'),'utf8'));
+  assert.equal(await (await fetch(base+'/viewer/index.html')).text(),readFileSync(new URL('../assets/index.html',import.meta.url),'utf8'));
   assert.equal(existsSync(join(root,'assets')),false);
   const denied=await fetch('http://127.0.0.1:'+handshake.control+'/stop',{method:'POST',body:'',signal:AbortSignal.timeout(10000)});
   assert.equal(denied.status,403,'control endpoint must reject unauthenticated requests');

@@ -27,29 +27,25 @@ npm install
 ```text
 dist/
 ├── FACInotFancy_osascript.js
-├── FACInotFancy_automator.js
-├── FACInotFancy_wsh.js
-└── assets/
-    └── index.html
+└── FACInotFancy_cscript.js
 ```
 
-`npm run build` 只生成上述三个独立 JS 文件。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，Node/JXA 运行时读取文件，WSH 构建时将其原始字节及 assets/PSD_base.svg、assets/1-3-Octave_base.svg 以 Base64 内嵌；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建只复制 index.html 和 README.md，不复制或覆盖工程数据。
+`npm run build` 只生成上述两个独立 JS 文件。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，Node 运行时读取文件，JXA 和 WSH 构建时均将其原始字节及 assets/PSD_base.svg、assets/1-3-Octave_base.svg 以 Base64 内嵌；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建不再创建 dist/assets，也不复制或覆盖工程数据；旧 dist/assets 若存在则保留。
 
 macOS：
 ```sh
 osascript -l JavaScript dist/FACInotFancy_osascript.js
 ```
-Automator「运行 JavaScript」：粘贴 FACInotFancy_automator.js 全部内容，输入一个 assets 目录或 XLSX，运行期间保持动作活动；脚本内嵌全部 JS 代码，所选 assets 目录须包含 index.html。
 
 Windows：
 ```cmd
-cscript //nologo //E:JScript dist\FACInotFancy_wsh.js
+cscript //nologo //E:JScript dist\FACInotFancy_cscript.js
 ```
-WSH 单文件发布：将 FACInotFancy_wsh.js 放在任意工程目录，与唯一 XLSX、机台数据文件夹同级。CSV 备注和 JSON 场景也写入该目录；不需要 assets 子目录或独立 index.html / PSD_base.svg / 1-3-Octave_base.svg。构建时从仓库根目录 assets 读取三份静态资源，Base64 内嵌并在运行时从内存返回原始字节。修改底图或 HTML 后须重新构建 WSH；Node/JXA 仍直接读取文件。若构建时某张可选参考 SVG 缺失，会给出警告，该图不可用（不会读取运行目录的同名 SVG，也不会生成假底图）。工程 XLSX、测点 SVG/CSV 和备注/场景不会嵌入 JS。
+原生单文件发布：将 FACInotFancy_cscript.js（Windows）或 FACInotFancy_osascript.js（macOS） 放在任意工程目录，与唯一 XLSX、机台数据文件夹同级。CSV 备注和 JSON 场景也写入该目录；不需要 assets 子目录或独立 index.html / PSD_base.svg / 1-3-Octave_base.svg。构建时从仓库根目录 assets 读取三份静态资源，Base64 内嵌并在运行时从内存返回原始字节。修改底图或 HTML 后须重新构建两个发布脚本；Node 仍直接读取文件。若构建时某张可选参考 SVG 缺失，会给出警告，该图不可用（不会读取运行目录的同名 SVG，也不会生成假底图）。工程 XLSX、测点 SVG/CSV 和备注/场景不会嵌入 JS。
 
 ```text
 工程目录/
-├── FACInotFancy_wsh.js
+├── FACInotFancy_cscript.js  # 或 FACInotFancy_osascript.js
 ├── luoD.xlsx
 ├── luoD.csv              # 自动增量创建，无表头
 ├── luoD.json             # 首次保存场景创建
@@ -58,7 +54,7 @@ WSH 单文件发布：将 FACInotFancy_wsh.js 放在任意工程目录，与唯�
 
 Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证实际 System32 / SysWOW64 cscript（存在时）。也可使用 wscript.exe 双击运行。Windows 使用系统自带 Windows PowerShell/.NET TcpListener 作为纯 loopback TCP 字节传输适配器（嵌入脚本中；不分发 .ps1、不调用 Node、不需要安装第三方运行时）。WSH 通过 Run(command, 0, false) 隐藏启动 PowerShell，并用 WinHttpRequest 与独立的随机本地控制端口交换请求及响应，控制端口需要会话令牌；不使用 Exec 或标准输入输出管道。退出时代理通过父进程检测或心跳超时清理；所有 HTTP 路由、ZIP、XML、整数计算、JSON、CSV、数据访问由 WSH JavaScript 执行。macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程。若 Windows 企业策略禁用 PowerShell 或 COM，该宿主不能运行。
 
-均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 使用脚本相邻 assets，WSH 直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；JXA 仍默认读取 dist/assets，WSH 默认读取 dist 本身；可用 --assets 指定其他工程数据目录。
+均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
 
 ### 浏览器与宿主生命周期
 
@@ -198,7 +194,7 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 
 ## 开发与双轨验证
 
-源代码和开发数据统一位于 `src/`，根目录保留 `build.ts`、配置文件与 `tests/`。发布产物位于 `dist/`，HTTP 路由 `/viewer/` 不变。
+源代码位于 `src/`，开发数据位于根目录 `assets/`，根目录保留 `build.ts`、配置文件与 `tests/`。发布产物位于 `dist/`，HTTP 路由 `/viewer/` 不变。
 
 主要模块：
 
@@ -219,11 +215,11 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 npm test
 ```
 
-与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04、Windows 和 macOS / Node.js 24 运行（macOS 专测真实 JXA 及服务端，浏览器 WebGL 测试在 Windows/Ubuntu；Windows 真实 cscript）并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用 Node 启动 main.js，验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
+与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04、Windows 和 macOS / Node.js 24 运行（macOS 专测真实 JXA 及服务端，浏览器 WebGL 测试在 Windows/Ubuntu；Windows 真实 cscript）并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用原生 osascript 或 cscript 启动单文件脚本，验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
 
 **真实 XLSX 内嵌图片与图元的相对位置，以及右侧两张 SVG 的叠加效果仍需要 Windows 浏览器视觉验证**，CI 无法代替实际资源检查。
 
 
 ### 初始 TypeScript 移植状态
 
-参考 FACI-SVG-Compare main `3f8bdcb935e48c49546f30450b1e7973460002df`。浏览器端沿用原 JS 逻辑并由 esbuild 打包，迁移中的模块暂时使用 `@ts-nocheck`，开发服务端使用原生 TypeScript，原生宿主与前端资源编译为三个独立脚本。自动更新沿用旧客户端的 revision 轮询，暂未改为 SSE。重复 SVG 候选不构成可用配对。此初始版本已增加 Chromium/WebGL 空白 CAD 和参考 SVG 冒烟测试，但未完成旧仓库的全部真实图纸像素级浏览器测试移植，真实资源视觉验证仍是必需的。依赖锁文件尚未生成；CI 目前通过 npm install 安装固定顶层版本。
+参考 FACI-SVG-Compare main `3f8bdcb935e48c49546f30450b1e7973460002df`。浏览器端沿用原 JS 逻辑并由 esbuild 打包，迁移中的模块暂时使用 `@ts-nocheck`，开发服务端使用原生 TypeScript，原生宿主与前端资源编译为两个独立脚本。自动更新沿用旧客户端的 revision 轮询，暂未改为 SSE。重复 SVG 候选不构成可用配对。此初始版本已增加 Chromium/WebGL 空白 CAD 和参考 SVG 冒烟测试，但未完成旧仓库的全部真实图纸像素级浏览器测试移植，真实资源视觉验证仍是必需的。依赖锁文件尚未生成；CI 目前通过 npm install 安装固定顶层版本。

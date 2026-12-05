@@ -12,7 +12,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
 const ROOT=fileURLToPath(new URL('../',import.meta.url)),DIST=join(ROOT,'dist');
 const win=process.platform==='win32',mac=process.platform==='darwin';
-const modes=['node',...(win?['wscript']:mac?['osascript','automator']:[])];
+const modes=['node',...(win?['wscript']:mac?['osascript']:[])];
 const system=process.env.SystemRoot||'C:\\Windows';
 async function waitFor<T>(fn:()=>T|undefined,ms:number,message:string):Promise<T>{
  const until=Date.now()+ms;while(Date.now()<until){const v=fn();if(v!==undefined)return v;await delay(100);}throw Error(message);
@@ -23,12 +23,12 @@ async function rebind(port:number){
 }
 for(const mode of modes)test(mode+' auto-exits after last page, preserves refresh/multiple pages and releases the same port',{timeout:90000},async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-lifecycle-host-')),assets=join(root,'assets'),temp=join(root,'tmp');
- mkdirSync(temp);if(mode!=='wscript'){mkdirSync(assets);copyFileSync(join(DIST,'assets','index.html'),join(assets,'index.html'));}
+ mkdirSync(temp);if(mode==='node'){mkdirSync(assets);}
  const env:NodeJS.ProcessEnv={...process.env,TEMP:temp,TMP:temp,PORT:'0',FACI_ASSETS:assets};
- delete env.FACI_NO_BROWSER;if(mode==='wscript')delete env.FACI_ASSETS;
+ delete env.FACI_NO_BROWSER;if(mode!=='node')delete env.FACI_ASSETS;
  let exe:string,args:string[];
  if(mode==='node'){exe=process.execPath;args=[join(ROOT,'src','hosts','node.ts')];}
- else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_wsh.js');copyFileSync(join(DIST,'FACInotFancy_wsh.js'),script);args=['//B','//E:JScript',script];}
+ else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_cscript.js');copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);args=['//B','//E:JScript',script];}
  else{exe='/usr/bin/osascript';const script=join(root,'FACInotFancy_'+mode+'.js');copyFileSync(join(DIST,'FACInotFancy_'+mode+'.js'),script);args=['-l','JavaScript',script];}
  const child=spawn(exe,[...args,'--no-open'],{cwd:ROOT,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
  let output='',proxy:{pid:number;port:number}|undefined,folder:string|undefined;
@@ -79,7 +79,9 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
       const prior=new Set(delivered.map(v=>v.id));
       if(reload)await page.reload();else await page.goto(browserURL);
       const active=await waitFor(()=>delivered.find(v=>v.event==='heartbeat'&&!prior.has(v.id))?.id,15000,'new document did not register');
-      await page.waitForSelector('#fab-stage canvas');return active;
+      // The native CAD test separately verifies actual WebGL rendering.
+      // Here a delivered heartbeat proves the page script ran; avoid GPU-dependent timing.
+      return active;
      };
      const closed=async(id:string)=>{await waitFor(()=>delivered.some(v=>v.id===id&&v.event==='close')?true:undefined,15000,'pagehide notification did not reach host: '+id);};
      const p=await ctx.newPage(),original=await load(p),pId=await load(p,true);await closed(original);

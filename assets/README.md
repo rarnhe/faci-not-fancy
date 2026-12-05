@@ -1,4 +1,4 @@
-Development uses the repository-root assets directory; JXA release scripts use their adjacent assets directory; WSH uses its own directory directly.
+Development uses the repository-root assets directory; both native release scripts use their own directory directly.
 Place an optional XLSX workbook with exactly 2 sheets and one embedded picture per sheet.
 Multiple XLSX files are an error; temporary Excel ~$ files are ignored.
 Optional reference SVGs: PSD_base.svg, 1-3-Octave_base.svg.
@@ -8,5 +8,5 @@ Keep the 14-digit timestamp as text when editing in Excel.
 Builds do not copy, clean or overwrite actual XLSX, SVG, CSV or JSON user files.
 Original XLSX is never served by HTTP.
 
-index.html is the shared page; Node/JXA read it directly. WSH embeds its bytes and the two optional reference SVGs as Base64 at build time; missing SVGs produce a warning and stay unavailable. WSH never reads these three static resources from the runtime data directory.
-The build copies only index.html and README.md to dist/assets, not engineering data.
+index.html is the shared page; Node reads it directly. Both native releases embed its bytes and the two optional reference SVGs as Base64 at build time; missing SVGs produce a warning and stay unavailable. Native releases never read these three static resources from the runtime data directory.
+The build generates only FACInotFancy_osascript.js and FACInotFancy_cscript.js; existing legacy dist/assets and engineering data are not removed or copied.
