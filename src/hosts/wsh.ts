@@ -6,14 +6,17 @@ import {runHost} from '../core/host.ts';
 declare const WScript:any;
 declare const ActiveXObject:any;
 declare const __FACI_BROWSER__:string;
+declare const __FACI_HTML__:string;
+declare const __FACI_PSD__:string;
+declare const __FACI_OCTAVE__:string;
 try{
  const fso=new ActiveXObject('Scripting.FileSystemObject'),shell=new ActiveXObject('WScript.Shell'),env=shell.Environment('PROCESS'),fs=createActiveXFilePort();
  const args:string[]=[];for(let i=0;i<WScript.Arguments.length;i++)args.push(String(WScript.Arguments.Item(i)));
  const consoleHost=/cscript\.exe$/i.test(String(WScript.FullName));
  const log=(s:string)=>{if(consoleHost)WScript.StdOut.WriteLine(s);};
- const assets=fs.join(String(fso.GetParentFolderName(WScript.ScriptFullName)),'assets');
+ const assets=String(fso.GetParentFolderName(WScript.ScriptFullName));
  const output=runHost(args,{
-  fs,xml:createActiveXXmlPort(),resources:{htmlPath:fs.join(assets,'index.html'),script:utf8Text(unbase64(__FACI_BROWSER__))},defaultAssets:assets,
+  fs,xml:createActiveXXmlPort(),resources:{script:utf8Text(unbase64(__FACI_BROWSER__)),embedded:{html:unbase64(__FACI_HTML__),psd:__FACI_PSD__?unbase64(__FACI_PSD__):null,octave:__FACI_OCTAVE__?unbase64(__FACI_OCTAVE__):null}},defaultAssets:assets,
   absolute(p){return String(fso.GetAbsolutePathName(p));},
   environment(n){return String(env.Item(n)||'');},
   serve:serveActiveXHttp,log,

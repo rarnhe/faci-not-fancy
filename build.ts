@@ -53,13 +53,23 @@ export function validateClassicJScript(code:string){
  };
  visit(ast);
 }
-function embedBase64(name:string,value:string){
- const encoded=Buffer.from(value,'utf8').toString('base64'),chunks:string[]=[];
+function embedBase64(name:string,value:string|Uint8Array){
+ const encoded=(typeof value==='string'?Buffer.from(value,'utf8'):Buffer.from(value)).toString('base64'),chunks:string[]=[];
  for(let i=0;i<encoded.length;i+=4096)chunks.push(JSON.stringify(encoded.slice(i,i+4096)));
  return 'var '+name+'=[\n'+chunks.join(',\n')+'\n].join("");\n';
 }
-export async function buildRelease(){
+export async function buildRelease(options:{referenceAssets?:string;outputDir?:string}={}){
+ const DIST=options.outputDir??join(ROOT,'dist'),referenceAssets=options.referenceAssets??join(ROOT,'assets');
  const resources=await buildBrowserResources();
+ const html=await readFile(join(ROOT,'assets/index.html'));
+ if(!html.length||html.length>2*1024*1024)throw Error('Invalid WSH index.html size');
+ // Reference SVGs are optional engineering templates, not tracked fixtures.
+ // An empty payload means unavailable: WSH must never fall back to disk.
+ const reference=async(name:string)=>{
+  try{const data=await readFile(join(referenceAssets,name));if(!data.length||data.length>128*1024*1024)throw Error('Invalid reference SVG size: '+name);return data;}
+  catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;console.warn('WSH embedded reference unavailable: '+name+' (missing at build time)');return Buffer.alloc(0);}
+ };
+ const psd=await reference('PSD_base.svg'),octave=await reference('1-3-Octave_base.svg');
  await mkdir(DIST,{recursive:true});
  const common={absWorkingDir:ROOT,bundle:true,platform:'neutral' as const,format:'iife' as const,mainFields:['module','main'],legalComments:'inline' as const};
  for(const mode of ['osascript','automator']){
@@ -71,7 +81,7 @@ export async function buildRelease(){
  }
  const legacy=await readFile(join(ROOT,'src/adapters/wsh-legacy.js'),'utf8');
  const linked=await build({...common,entryPoints:['src/hosts/wsh.ts'],write:false,target:'es5',charset:'ascii',
-  define:{__FACI_BROWSER__:'faciBrowserBase64'},plugins:[{name:'legacy-jscript',setup(api){
+  define:{__FACI_BROWSER__:'faciBrowserBase64',__FACI_HTML__:'faciHtmlBase64',__FACI_PSD__:'faciPsdBase64',__FACI_OCTAVE__:'faciOctaveBase64'},plugins:[{name:'legacy-jscript',setup(api){
    api.onLoad({filter:/\.ts$/},async(args)=>({contents:ts.transpileModule(await readFile(args.path,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES5,module:ts.ModuleKind.ESNext}}).outputText,loader:'js'}));
   }}]});
  const lowered=lowerClassicJScript(legacy+'\n'+linked.outputFiles[0].text);
@@ -79,7 +89,7 @@ export async function buildRelease(){
  // application. --check consequently verifies even rarely used patterns.
  const patterns=JSON.stringify(lowered.regexes).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
  const probe='(function(){var p='+patterns+';for(var i=0;i<p.length;i++)new RegExp(p[i][0],p[i][1]);})();\n';
- const cscript='/* Classic JScript / ASCII, ES3 checked */\n'+probe+embedBase64('faciBrowserBase64',resources.script)+lowered.code+'\n';
+ const cscript='/* Classic JScript / ASCII, ES3 checked */\n'+probe+embedBase64('faciBrowserBase64',resources.script)+embedBase64('faciHtmlBase64',html)+embedBase64('faciPsdBase64',psd)+embedBase64('faciOctaveBase64',octave)+lowered.code+'\n';
  validateClassicJScript(cscript);
  await writeFile(join(DIST,'FACInotFancy_wsh.js'),cscript.replace(/\r?\n/g,'\r\n'),'ascii');
  // Clean only obsolete known build outputs, never user assets.

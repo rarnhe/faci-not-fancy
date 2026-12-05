@@ -22,7 +22,7 @@ function asset(fs:FilePort,root:string,parts:string[]){
 }
 function queryValue(query:string,key:string){for(const pair of query.split('&')){const i=pair.indexOf('=');if(i>=0&&decodeURIComponent(pair.slice(0,i))===key)return decodeURIComponent(pair.slice(i+1).replace(/\+/g,' '));}return '';}
 export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resources:BrowserResources,lifecycle?:PageLifecycle){
- const state=new CadState(root,fs,xml);state.refresh(true);refreshNotesSafely(state);let lastNotesScan=Date.now();
+ const state=new CadState(root,fs,xml,resources.embedded);state.refresh(true);refreshNotesSafely(state);let lastNotesScan=Date.now();
  const refresh=()=>{state.refresh();if(!state.warning&&Date.now()-lastNotesScan>=5000){lastNotesScan=Date.now();refreshNotesSafely(state);}};
  const handle=(req:HttpRequest):HttpResponse=>{
   try{
@@ -41,6 +41,7 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    }
    if(p==='/')return response(302,'text/plain',utf8(''),{Location:'/viewer/index.html'});
    if(p==='/viewer/index.html'){
+    if(resources.embedded)return response(200,'text/html; charset=utf-8',resources.embedded.html);
     const path=resources.htmlPath||fs.join(root,'index.html');
     return response(200,'text/html; charset=utf-8',fs.readBytes(path,2*1024*1024));
    }
@@ -60,8 +61,14 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
     }state.refresh();return json(sceneResponse(state));
    }
    if(p.indexOf('/viewer/assets/')===0){
-    const f=asset(fs,root,p.slice('/viewer/assets/'.length).split('/').map(decodeURIComponent)),svg=extname(f).toLowerCase()==='.svg';
-    return response(200,svg?'image/svg+xml':'text/csv; charset=utf-8',fs.readBytes(f,128*1024*1024),svg?{'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"}:{});
+    const parts=p.slice('/viewer/assets/'.length).split('/').map(decodeURIComponent);
+    const svgHeaders={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"};
+    if(resources.embedded&&parts.length===1&&(parts[0].toLowerCase()==='psd_base.svg'||parts[0].toLowerCase()==='1-3-octave_base.svg')){
+     const data=parts[0].toLowerCase()==='psd_base.svg'?resources.embedded.psd:resources.embedded.octave;
+     return data===null?json({error:'reference unavailable at build time'},404):response(200,'image/svg+xml',data,svgHeaders);
+    }
+    const f=asset(fs,root,parts),svg=extname(f).toLowerCase()==='.svg';
+    return response(200,svg?'image/svg+xml':'text/csv; charset=utf-8',fs.readBytes(f,128*1024*1024),svg?svgHeaders:{});
    }
    return json({error:'not found'},404);
   }catch(e){return json({error:String(e)},(e instanceof Conflict||(e as {name?:string})?.name==='Conflict')?409:req.method==='POST'?400:404);}

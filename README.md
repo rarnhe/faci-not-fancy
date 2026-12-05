@@ -33,7 +33,7 @@ dist/
     └── index.html
 ```
 
-`npm run build` 只生成上述三个独立 JS 文件。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，构建时复制到 dist/assets/index.html，运行直接读取该文件；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建只复制 index.html 和 README.md，不复制或覆盖工程数据。
+`npm run build` 只生成上述三个独立 JS 文件。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，Node/JXA 运行时读取文件，WSH 构建时将其原始字节及 assets/PSD_base.svg、assets/1-3-Octave_base.svg 以 Base64 内嵌；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建只复制 index.html 和 README.md，不复制或覆盖工程数据。
 
 macOS：
 ```sh
@@ -45,9 +45,20 @@ Windows：
 ```cmd
 cscript //nologo //E:JScript dist\FACInotFancy_wsh.js
 ```
+WSH 单文件发布：将 FACInotFancy_wsh.js 放在任意工程目录，与唯一 XLSX、机台数据文件夹同级。CSV 备注和 JSON 场景也写入该目录；不需要 assets 子目录或独立 index.html / PSD_base.svg / 1-3-Octave_base.svg。构建时从仓库根目录 assets 读取三份静态资源，Base64 内嵌并在运行时从内存返回原始字节。修改底图或 HTML 后须重新构建 WSH；Node/JXA 仍直接读取文件。若构建时某张可选参考 SVG 缺失，会给出警告，该图不可用（不会读取运行目录的同名 SVG，也不会生成假底图）。工程 XLSX、测点 SVG/CSV 和备注/场景不会嵌入 JS。
+
+```text
+工程目录/
+├── FACInotFancy_wsh.js
+├── luoD.xlsx
+├── luoD.csv              # 自动增量创建，无表头
+├── luoD.json             # 首次保存场景创建
+└── BODYv2/               # 实际测点 SVG / CSV
+```
+
 Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证实际 System32 / SysWOW64 cscript（存在时）。也可使用 wscript.exe 双击运行。Windows 使用系统自带 Windows PowerShell/.NET TcpListener 作为纯 loopback TCP 字节传输适配器（嵌入脚本中；不分发 .ps1、不调用 Node、不需要安装第三方运行时）。WSH 通过 Run(command, 0, false) 隐藏启动 PowerShell，并用 WinHttpRequest 与独立的随机本地控制端口交换请求及响应，控制端口需要会话令牌；不使用 Exec 或标准输入输出管道。退出时代理通过父进程检测或心跳超时清理；所有 HTTP 路由、ZIP、XML、整数计算、JSON、CSV、数据访问由 WSH JavaScript 执行。macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程。若 Windows 企业策略禁用 PowerShell 或 COM，该宿主不能运行。
 
-均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes。默认只监听 127.0.0.1:8888，使用相邻 assets。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；发布脚本仍默认读取 dist/assets，可使用 --assets 指定根目录 assets 以共享数据。
+均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 使用脚本相邻 assets，WSH 直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；JXA 仍默认读取 dist/assets，WSH 默认读取 dist 本身；可用 --assets 指定其他工程数据目录。
 
 ### 浏览器与宿主生命周期
 
