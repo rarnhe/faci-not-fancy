@@ -1,23 +1,24 @@
+import {deflateRawSync} from 'node:zlib';
 // Minimal ZIP writer for deterministic synthetic XLSX fixtures; no test-only dependency.
 function crc32(bytes:Buffer){
  let crc=0xffffffff;
  for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
  return (crc^0xffffffff)>>>0;
 }
-function zip(parts:Map<string,Buffer>){
+export function zip(parts:Map<string,Buffer>,compress=false){
  const local:Buffer[]=[],central:Buffer[]=[];let offset=0;
  for(const [path,bytes] of parts){
-  const name=Buffer.from(path),crc=crc32(bytes),h=Buffer.alloc(30),c=Buffer.alloc(46);
-  h.writeUInt32LE(0x04034b50);h.writeUInt16LE(20,4);h.writeUInt32LE(crc,14);h.writeUInt32LE(bytes.length,18);h.writeUInt32LE(bytes.length,22);h.writeUInt16LE(name.length,26);
-  c.writeUInt32LE(0x02014b50);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt32LE(crc,16);c.writeUInt32LE(bytes.length,20);c.writeUInt32LE(bytes.length,24);c.writeUInt16LE(name.length,28);c.writeUInt32LE(offset,42);
-  local.push(h,name,bytes);central.push(c,name);offset+=h.length+name.length+bytes.length;
+  const name=Buffer.from(path),crc=crc32(bytes),h=Buffer.alloc(30),c=Buffer.alloc(46),packed=compress?deflateRawSync(bytes):bytes,method=compress?8:0;
+  h.writeUInt32LE(0x04034b50);h.writeUInt16LE(20,4);h.writeUInt16LE(method,8);h.writeUInt32LE(crc,14);h.writeUInt32LE(packed.length,18);h.writeUInt32LE(bytes.length,22);h.writeUInt16LE(name.length,26);
+  c.writeUInt32LE(0x02014b50);c.writeUInt16LE(20,4);c.writeUInt16LE(20,6);c.writeUInt16LE(method,10);c.writeUInt32LE(crc,16);c.writeUInt32LE(packed.length,20);c.writeUInt32LE(bytes.length,24);c.writeUInt16LE(name.length,28);c.writeUInt32LE(offset,42);
+  local.push(h,name,packed);central.push(c,name);offset+=h.length+name.length+packed.length;
  }
  const directory=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(parts.size,8);end.writeUInt16LE(parts.size,10);end.writeUInt32LE(directory.length,12);end.writeUInt32LE(offset,16);return Buffer.concat([...local,directory,end]);
 }
 // 2x2 red/green GIF, 240ms then 360ms; one loops, one has no repeat extension.
 export const loopingGif=Buffer.from('R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQIGAAAACwAAAAAAgACAAAIBgABCAQQEAAh+QQIJAAAACwAAAAAAgACAIEA/wAAAAAAAAAAAAAIBgABCAQQEAA7','base64');
 export const onceGif=Buffer.from('R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH5BAgYAAAALAAAAAACAAIAAAgGAAEIBBAQACH5BAgkAAAALAAAAAACAAIAgQD/AAAAAAAAAAAAAAgGAAEIBBAQADs=','base64');
-export function gifWorkbook(withNotesShapes=false){
+export function gifWorkbook(withNotesShapes=false,compress=false){
  const p=new Map<string,Buffer>(),add=(k:string,s:string)=>p.set(k,Buffer.from(s));
  const ns='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
  const rel=(id:string,type:string,target:string)=>'<Relationship Id="'+id+'" Type="'+ns+'/'+type+'" Target="'+target+'"/>';
@@ -39,5 +40,5 @@ export function gifWorkbook(withNotesShapes=false){
   add('xl/drawings/drawing'+i+'.xml','<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="'+ns+'"><xdr:twoCellAnchor>'+mark('from',0)+mark('to',20)+pic+'<xdr:clientData/></xdr:twoCellAnchor>'+extra+'</xdr:wsDr>');
   add('xl/drawings/_rels/drawing'+i+'.xml.rels',rels(rel('im','image','../media/image'+i+'.gif')));
  }
- p.set('xl/media/image1.gif',loopingGif);p.set('xl/media/image2.gif',onceGif);return zip(p);
+ p.set('xl/media/image1.gif',loopingGif);p.set('xl/media/image2.gif',onceGif);return zip(p,compress);
 }
