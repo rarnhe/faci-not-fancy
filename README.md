@@ -20,47 +20,43 @@ Typescript（node）提供本地服务，Three.js 负责图纸交互，原生 SV
 npm install
 ```
 
-或进入仓库根目录执行 `npm start` / `npm run dev`（Node.js 24）。开发入口使用 `src/assets/`，启动时构建发布产物并打开 `/viewer/index.html?rev=...`。
+或进入仓库根目录执行 `npm start` / `npm run dev`（Node.js 24）。开发入口使用 `src/assets/`，启动时在内存构建浏览器资源并打开 `/viewer/index.html?rev=...`。
 
-### 独立发布版本（不生成 ZIP）
-
-开发机执行 `npm run build`，得到：
+### 独立发布版本（不需要 Node 运行时）
 
 ```text
 dist/
-├── main.js           # 服务端及所有运行时 npm 依赖
-├── cad_viewer.js     # 浏览器及 Three.js / GIF 依赖
-├── index.html
-├── faci.osascript.js # JXA 宿主入口
-├── faci.cscript.js   # 经典 WSH 宿主入口
-├── package.json      # 仅 ESM 模块声明
-└── assets/           # 独立的数据目录
+├── FACInotFancy_osascript.js
+├── FACInotFancy_automator.js
+├── FACInotFancy_wscript.js
+└── assets/
 ```
 
-将整个 dist 目录复制到任意位置，放入实际 XLSX、SVG、CSV 和同名场景 JSON 后，执行 `node dist/main.js`（或在发布目录中执行 `node main.js`）。只需要 Node.js 24，无需源码、node_modules、npm install 或 esbuild。发布入口不会在运行时编译。两种入口默认根据自身位置定位数据和静态资源，而不是当前工作目录；仍可用 FACI_ASSETS 指定外部数据目录。
+`npm run build` 只生成上述三个独立 JS 文件。每个文件内嵌完整浏览器 HTML、Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会生成 main.js、cad_viewer.js、index.html 或 package.json；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建不复制或覆盖工程数据。
 
-**数据迁移：** 已有的根目录 assets 中本地忽略文件不会随 Git 移动，请将其手动迁移至 src/assets。发布版本默认读取 dist/assets；按需自行复制工程数据。构建只更新程序与 assets/README.md，不复制、清空或覆盖用户数据。
-
-### 多宿主架构
-
-参考 AnydocVisionExportMarkdown 的 ports / adapters / core / hosts 分层：
-
-- `src/hosts/node.ts`：开发入口；`node-release.ts`：发布服务。
-- `src/hosts/jxa.ts`、`wsh.ts`：原生脚本入口，分别编译为 JXA IIFE 和经典 JScript ES5/ASCII 脚本。
-- `src/adapters/node-fs.ts`、`cocoa-fs.ts`、`activex-fs.ts`：Node FS、Foundation、FSO/ADODB.Stream 实现统一文件端口。
-- `src/core/notes.ts`、`workspace.ts`：宿主无关的 CSV 增量合并、排序及工作簿选择。
-
-运行（发布目录保留 main.js、前端文件和 assets）：
-
+macOS：
 ```sh
-osascript -l JavaScript dist/faci.osascript.js
+osascript -l JavaScript dist/FACInotFancy_osascript.js
 ```
+Automator「运行 JavaScript」：粘贴 FACInotFancy_automator.js 全部内容，输入一个 assets 目录或 XLSX，运行期间保持动作活动；脚本内嵌全部代码，不需要另一个脚本文件。
 
+Windows：
 ```cmd
-cscript //nologo //E:JScript dist\faci.cscript.js
+cscript //nologo //E:JScript dist\FACInotFancy_wscript.js
 ```
+也可使用 wscript.exe 双击运行。Windows 使用系统自带 Windows PowerShell/.NET TcpListener 作为纯 loopback TCP 字节传输适配器（嵌入脚本中；不分发 .ps1、不调用 Node、不需要安装第三方运行时）；所有 HTTP 路由、ZIP、XML、整数计算、JSON、CSV、数据访问由 WSH JavaScript 执行。macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程。若 Windows 企业策略禁用 PowerShell 或 COM，该宿主不能运行。
 
-两个原生入口都支持 `--assets <目录>`、`--node <node可执行文件路径>`、`--check`（仅原生工作簿选择，不启动 Node）、`--sync-notes`（Node 只解析 XLSX/发现有效配对，CSV 合并和写入由当前原生适配器完成）。默认运行完整浏览器应用时仍需 Node 24 作为 HTTP、ZIP/XML 和精确几何计算后端，不是纯 JXA/WSH HTTP 服务。cscript 不支持 BigInt、现代模块和 WebGL；不能直接执行服务端或前端 bundle。原生 CSV 同步建议在服务停止、Excel 关闭 CSV 时执行。WSH 的 FSO 替换不能保证原子性，因此使用备份及失败恢复，避免直接覆盖唯一有效文件。
+均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--check、--sync-notes。默认只监听 127.0.0.1:8888，使用相邻 assets。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。初次从旧根目录迁移实际数据需要手工移动至 src/assets 或发布 assets。
+
+### 分层
+
+- src/hosts: node.ts, jxa.ts, wsh.ts
+- src/ports: 文件、XML、HTTP 数据接口
+- src/adapters: Node、Cocoa、ActiveX 文件及网络适配器；browser/ 为浏览器渲染适配器
+- src/core: 有界 ZIP/DEFLATE、精确十进制整数、XLSX、HTTP 路由、CAD 数据、频谱、场景及备注
+- src/shared: 共享几何、类型
+
+所有宿主使用同一个 TypeScript 几何核心；不用浮点近似代替原先 BigInt 的精确比例四舍六入五成双。ZIP 支持普通单磁盘 ZIP 的 stored/DEFLATE，校验 CRC32 和长度，拒绝加密、ZIP64 和超出大小限制的成员。浏览器仍负责 WebGL 绘制（WSH 本身没有 WebGL）。
 
 ### 数据目录与输入约束
 
@@ -90,7 +86,7 @@ src/assets/
 - **P0 背景图片双锚点归一化**：移除 `drawing_rect()` 与 `vertical_rect()`。X、宽、高由 `saved_horizontal_geometry()` 直接读取顶层 DrawingML 保存的 EMU；不读取列宽或估算字体。Y 由 `anchor_y()` 独立确定，不读取 `a:off@y`（即使缺失或非法也不影响）。两种 cell anchor 均使用 `from/row` + `from/rowOff`，累计显式行高（1pt=12700 EMU），计入隐藏行、自定义行高与 zeroHeight。末端跨度冲突不再回退到保存 Y；若跨度唯一明确匹配旋转外框，则取中心还原未旋转顶边。绝对锚点直接使用 `pos@y`。每 Sheet 在解析完成后使用唯一未旋转 twoCellAnchor 图片的起止行锚点 A0/A1 与保存高度 H，计算 k=H/(A1-A0)，将形状起始行 Y 映射为 pictureY+(Ai-A0)*k（整数 EMU，精确有理数计算）。仅校准位置，宽高、旋转、Three.js 比例尺不变；旋转外框识别使用校准后的跨度。
 - X、宽、高必须为有效整数 EMU，宽高为正，合法零 X 不因 Y 或单元格标记被拒绝。缺失或无法解析必要的起始行标记/行高时停止并报告 Sheet 名称、对象名称及 drawing 路径，不猜测 Y。终端 `Y来源` 与 manifest `vertical_geometry` 记录锚点及解析 Y、来源和可用诊断。背景图及 cell-anchor 形状采用同一校准系数；absoluteAnchor 形状没有行锚点，使用保存的图片 Y 建立相对位置。若图片无有效独立双锚点、已旋转，或存在绝对锚点却缺少保存图片 Y，则整个 Sheet 保留原算法并输出未启用原因，避免混合校准。诊断包含保存 Y、行锚点 Y、校准后 Y、系数、图片上下锚点及 srcRect 四边裁剪原始值（仅诊断，不修改纹理）。组合图形仍只读取顶层外框。
 
-`src/server/xlsx_spatial.ts` 仍返回以 A1 左上角为原点的 `bounds_emu` 和 `vertices_px`；`src/server/cad_service.ts` 再将**每个 Sheet 的底图左上角移到局部 (0,0)**，所有形状同步减去该 Sheet 图片的坐标偏移。这样 Fab 和 Subfab 通过各自的图纸原点使用统一的相机位置、朝向和缩放，不受原始单元格排版起点影响。
+`src/core/xlsx_spatial.ts` 仍返回以 A1 左上角为原点的 `bounds_emu` 和 `vertices_px`；`src/core/cad_service.ts` 再将**每个 Sheet 的底图左上角移到局部 (0,0)**，所有形状同步减去该 Sheet 图片的坐标偏移。这样 Fab 和 Subfab 通过各自的图纸原点使用统一的相机位置、朝向和缩放，不受原始单元格排版起点影响。
 
 - 普通滚轮：CAD 两层同步缩放；按住鼠标左键滚轮：全页面 CSS 缩放（50%–200%，左右区一致）；Ctrl（macOS Command）+滚轮：交还浏览器默认行为。页面缩放与相机缩放独立，容器响应式重排可能调整相机适配比例。
 - 右键拖动：两层同步平移。
@@ -105,7 +101,7 @@ src/assets/
 
 ### Excel 形状类型
 
-`src/server/xlsx_spatial.ts` 优先根据 DrawingML 的 `prstGeom` / `txBox` 确定图形类型，必要时按 Excel 对象名称回退：
+`src/core/xlsx_spatial.ts` 优先根据 DrawingML 的 `prstGeom` / `txBox` 确定图形类型，必要时按 Excel 对象名称回退：
 
 - **文本框（恢复文字显示）**：读取 XLSX DrawingML 的富文本段落（`a:p` / `a:r`），恢复每段文字的**字体、字号（百分之一磅）、颜色（含主题配色）、粗斜体**，及 `a:bodyPr` 的内边距、垂直锚点与 `a:pPr` 的水平对齐。用透明 `CanvasTexture` 把文字绘制在对应文本框平面上，随其**位置、尺寸及旋转角度**同步变化；画布沿用 XLSX 每层统一的 X/Y 坐标比例尺。文本框填充与边框颜色继续使用 XLSX 原始 `spPr` / `ln`，明确无边框时不额外绘制。文本框仍不参与点击选中，其文字也继续用于左下角悬停提示及 SVG 目录定位。
 - **椭圆**：以保存的外框中心为椭圆中心，X/Y 半轴分别为原始宽度/高度的一半，保留旋转角度。填充、轮廓与拾取共用真实尺寸；使用解析几何判断旋转椭圆与矩形的关系：**完整包含 → Z=矩形顶面高度；与唯一矩形部分相交/外部相切 → Z=0.5×矩形高度；全部在外部 → Z=0**。如果一个椭圆碰到两个或以上矩形，启动时直接报错终止。
@@ -191,13 +187,13 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 | 文件 | 职责 |
 | --- | --- |
 | `src/hosts/node.ts`、`build.ts` | 开发入口、前后端完整打包 |
-| `src/server/application.ts`、`src/hosts/node-release.ts` | HTTP / 工作簿 / 场景 API 及独立发布入口 |
-| `src/server/xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
-| `src/server/cad_service.ts`（校验由 XLSX 解析和共享几何模块负责） | CAD 数据组织与几何校验 |
-| `src/server/cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
-| `src/viewer/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
-| `src/shared/cad_geometry.ts`、`src/viewer/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
-| `src/server/scene_store.ts` | 场景 JSON 校验及原子增量保存 |
+| `src/core/application.ts`、`src/hosts/node.ts` | HTTP / 工作簿 / 场景 API 及独立发布入口 |
+| `src/core/xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
+| `src/core/cad_service.ts`（校验由 XLSX 解析和共享几何模块负责） | CAD 数据组织与几何校验 |
+| `src/core/cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
+| `src/adapters/browser/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
+| `src/shared/cad_geometry.ts`、`src/adapters/browser/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
+| `src/core/scene_store.ts` | 场景 JSON 校验及原子增量保存 |
 
 运行 Typescript 测试并生成报告：
 
@@ -212,4 +208,4 @@ npm test
 
 ### 初始 TypeScript 移植状态
 
-参考 FACI-SVG-Compare main `3f8bdcb935e48c49546f30450b1e7973460002df`。浏览器端沿用原 JS 逻辑并由 esbuild 打包，迁移中的模块暂时使用 `@ts-nocheck`，开发服务端使用原生 TypeScript，发布服务端由 esbuild 打包为独立 ESM JavaScript。自动更新沿用旧客户端的 revision 轮询，暂未改为 SSE。重复 SVG 候选不构成可用配对。此初始版本已增加 Chromium/WebGL 空白 CAD 和参考 SVG 冒烟测试，但未完成旧仓库的全部真实图纸像素级浏览器测试移植，真实资源视觉验证仍是必需的。依赖锁文件尚未生成；CI 目前通过 npm install 安装固定顶层版本。
+参考 FACI-SVG-Compare main `3f8bdcb935e48c49546f30450b1e7973460002df`。浏览器端沿用原 JS 逻辑并由 esbuild 打包，迁移中的模块暂时使用 `@ts-nocheck`，开发服务端使用原生 TypeScript，原生宿主与前端资源编译为三个独立脚本。自动更新沿用旧客户端的 revision 轮询，暂未改为 SSE。重复 SVG 候选不构成可用配对。此初始版本已增加 Chromium/WebGL 空白 CAD 和参考 SVG 冒烟测试，但未完成旧仓库的全部真实图纸像素级浏览器测试移植，真实资源视觉验证仍是必需的。依赖锁文件尚未生成；CI 目前通过 npm install 安装固定顶层版本。

@@ -21,7 +21,7 @@ export function inflateRaw(input:Bytes,length:number):Bytes{
  let last=0;
  do{
   last=read(1);const type=read(2);
-  if(type===0){bit=(bit+7)&~7;const n=read(16),inv=read(16);if((n^inv)!==65535)throw Error('Bad stored DEFLATE block');for(let i=0;i<n;i++)emit(read(8));continue;}
+  if(type===0){bit=Math.ceil(bit/8)*8;const n=read(16),inv=read(16);if((n^inv)!==65535)throw Error('Bad stored DEFLATE block');for(let i=0;i<n;i++)emit(read(8));continue;}
   let ll:number[]=[],dd:number[]=[];
   if(type===1){for(let i=0;i<288;i++)ll.push(i<144?8:i<256?9:i<280?7:8);for(let i=0;i<32;i++)dd.push(5);}
   else if(type===2){

@@ -51,7 +51,7 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
     return response(200,svg?'image/svg+xml':'text/csv; charset=utf-8',fs.readBytes(f,128*1024*1024),svg?{'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"}:{});
    }
    return json({error:'not found'},404);
-  }catch(e){return json({error:String(e)},e instanceof Conflict?409:req.method==='POST'?400:404);}
+  }catch(e){return json({error:String(e)},(e instanceof Conflict||(e as {name?:string})?.name==='Conflict')?409:req.method==='POST'?400:404);}
  };
  return {state,handle};
 }

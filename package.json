@@ -11,18 +11,15 @@
     "build": "node build.ts",
     "typecheck": "tsc --noEmit",
     "test": "node tests/run_tests.ts",
-    "dev": "node src/hosts/node.ts",
-    "start:dist": "node dist/main.js"
+    "dev": "node src/hosts/node.ts"
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.8.11",
-    "yauzl": "3.2.0",
     "three": "0.160.0",
     "gifuct-js": "2.1.2"
   },
   "devDependencies": {
     "@types/node": "24.0.0",
-    "@types/yauzl": "2.10.3",
     "@types/three": "0.160.0",
     "esbuild": "0.25.5",
     "typescript": "5.8.3",

@@ -9,6 +9,7 @@
  if(!A.some)A.some=function(fn,that){for(var i=0;i<this.length;i++)if(i in this&&fn.call(that,this[i],i,this))return true;return false;};
  if(!A.every)A.every=function(fn,that){for(var i=0;i<this.length;i++)if(i in this&&!fn.call(that,this[i],i,this))return false;return true;};
  if(!A.find)A.find=function(fn,that){for(var i=0;i<this.length;i++)if(fn.call(that,this[i],i,this))return this[i];};
+ if(!A.findIndex)A.findIndex=function(fn,that){for(var i=0;i<this.length;i++)if(fn.call(that,this[i],i,this))return i;return -1;};
  if(!A.includes)A.includes=function(x){return this.indexOf(x)>=0;};
  if(!A.reduce)A.reduce=function(fn,value){var i=0;if(arguments.length<2){if(!this.length)throw Error('Empty reduce');value=this[i++];}for(;i<this.length;i++)if(i in this)value=fn(value,this[i],i,this);return value;};
  if(!A.flatMap)A.flatMap=function(fn,that){var out=[];for(var i=0;i<this.length;i++)if(i in this){var v=fn.call(that,this[i],i,this);out=out.concat(v);}return out;};
@@ -47,6 +48,7 @@
   g.Set.prototype.has=function(k){return this._values.indexOf(k)>=0;};
   g.Set.prototype.add=function(k){if(!this.has(k))this._values.push(k);return this;};
  }
+ if(typeof g.console==='undefined')g.console={log:function(){},warn:function(){},error:function(){}};
  if(typeof g.JSON==='undefined'){
   function quote(s){return '"'+String(s).replace(/["\\\x00-\x1f\u2028\u2029]/g,function(c){if(c==='"'||c==='\\')return '\\'+c;return '\\u'+('0000'+c.charCodeAt(0).toString(16)).slice(-4);})+'"';}
   function stringify(v,unused,space){

@@ -9,60 +9,7 @@ declare const ActiveXObject:any;
  * every route, ZIP/XML, coordinate, scene and note operation remains JS.
  * No .ps1, executable, Node process or external runtime is distributed.
  */
-const transport=String.raw`
-$ErrorActionPreference='Stop'
-$ProgressPreference='SilentlyContinue'
-$listener=New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback),__PORT__
-$parent=$null
-try { $pp=(Get-CimInstance Win32_Process -Filter ("ProcessId="+$PID)).ParentProcessId; $parent=[System.Diagnostics.Process]::GetProcessById($pp) } catch {}
-try {
- $listener.Start(32)
- [Console]::WriteLine('READY '+$listener.LocalEndpoint.Port)
- while ($true) {
-  while (!$listener.Pending()) {
-   if ($parent -and $parent.HasExited) { return }
-   Start-Sleep -Milliseconds 50
-  }
-  $client=$listener.AcceptTcpClient()
-  try {
-   $client.ReceiveTimeout=5000
-   $client.SendTimeout=5000
-   $stream=$client.GetStream()
-   $raw=New-Object System.IO.MemoryStream
-   $state=0
-   while ($state -lt 4) {
-    $b=$stream.ReadByte()
-    if ($b -lt 0) { throw 'Client closed' }
-    $raw.WriteByte([byte]$b)
-    if ($raw.Length -gt 65536) { throw 'Headers too large' }
-    if (($state -eq 0 -or $state -eq 2) -and $b -eq 13) { $state++ }
-    elseif (($state -eq 1 -or $state -eq 3) -and $b -eq 10) { $state++ }
-    elseif ($b -eq 13) { $state=1 } else { $state=0 }
-   }
-   $head=[System.Text.Encoding]::ASCII.GetString($raw.ToArray())
-   $m=[regex]::Match($head,'(?im)^Content-Length:\s*(\d+)\s*\r?$')
-   $remaining=0L
-   if ($m.Success) { $remaining=[long]$m.Groups[1].Value }
-   if ($remaining -gt 2097152 -or $remaining -lt 0) { throw 'Body too large' }
-   $buf=New-Object byte[] 65536
-   while ($remaining -gt 0) {
-    $n=$stream.Read($buf,0,[int][Math]::Min($remaining,$buf.Length))
-    if ($n -le 0) { throw 'Incomplete body' }
-    $raw.Write($buf,0,$n)
-    $remaining-=$n
-   }
-   [Console]::WriteLine([Convert]::ToBase64String($raw.ToArray()))
-   $response=[Console]::ReadLine()
-   if ($null -eq $response) { return }
-   $data=[Convert]::FromBase64String($response)
-   $stream.Write($data,0,$data.Length)
-   $stream.Flush()
-  } catch {
-   try { $msg=[Text.Encoding]::ASCII.GetBytes("HTTP/1.1 400 Bad Request"+[char]13+[char]10+"Content-Length: 0"+[char]13+[char]10+"Connection: close"+[char]13+[char]10+[char]13+[char]10); $client.GetStream().Write($msg,0,$msg.Length) } catch {}
-  } finally { if ($raw) {$raw.Dispose()}; $client.Close() }
- }
-} finally { $listener.Stop() }
-`;
+const transport="\n$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n$listener=New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback),__PORT__\n$parent=$null\ntry { $pp=(Get-CimInstance Win32_Process -Filter (\"ProcessId=\"+$PID)).ParentProcessId; $parent=[System.Diagnostics.Process]::GetProcessById($pp) } catch {}\ntry {\n $listener.Start(32)\n [Console]::WriteLine('READY '+$listener.LocalEndpoint.Port)\n while ($true) {\n  while (!$listener.Pending()) {\n   if ($parent -and $parent.HasExited) { return }\n   Start-Sleep -Milliseconds 50\n  }\n  $client=$listener.AcceptTcpClient()\n  try {\n   $client.ReceiveTimeout=5000\n   $client.SendTimeout=5000\n   $stream=$client.GetStream()\n   $raw=New-Object System.IO.MemoryStream\n   $state=0\n   while ($state -lt 4) {\n    $b=$stream.ReadByte()\n    if ($b -lt 0) { throw 'Client closed' }\n    $raw.WriteByte([byte]$b)\n    if ($raw.Length -gt 65536) { throw 'Headers too large' }\n    if (($state -eq 0 -or $state -eq 2) -and $b -eq 13) { $state++ }\n    elseif (($state -eq 1 -or $state -eq 3) -and $b -eq 10) { $state++ }\n    elseif ($b -eq 13) { $state=1 } else { $state=0 }\n   }\n   $head=[System.Text.Encoding]::ASCII.GetString($raw.ToArray())\n   $m=[regex]::Match($head,'(?im)^Content-Length:\\s*(\\d+)\\s*\\r?$')\n   $remaining=0L\n   if ($m.Success) { $remaining=[long]$m.Groups[1].Value }\n   if ($remaining -gt 2097152 -or $remaining -lt 0) { throw 'Body too large' }\n   $buf=New-Object byte[] 65536\n   while ($remaining -gt 0) {\n    $n=$stream.Read($buf,0,[int][Math]::Min($remaining,$buf.Length))\n    if ($n -le 0) { throw 'Incomplete body' }\n    $raw.Write($buf,0,$n)\n    $remaining-=$n\n   }\n   [Console]::WriteLine([Convert]::ToBase64String($raw.ToArray()))\n   $response=[Console]::ReadLine()\n   if ($null -eq $response) { return }\n   $data=[Convert]::FromBase64String($response)\n   $stream.Write($data,0,$data.Length)\n   $stream.Flush()\n  } catch {\n   try { $msg=[Text.Encoding]::ASCII.GetBytes(\"HTTP/1.1 400 Bad Request\"+[char]13+[char]10+\"Content-Length: 0\"+[char]13+[char]10+\"Connection: close\"+[char]13+[char]10+[char]13+[char]10); $client.GetStream().Write($msg,0,$msg.Length) } catch {}\n  } finally { if ($raw) {$raw.Dispose()}; $client.Close() }\n }\n} finally { $listener.Stop() }\n";
 function encodedCommand(s:string){const data=bytes(s.length*2);for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);data[i*2]=c&255;data[i*2+1]=c>>>8;}return base64(data);}
 export function serveActiveXHttp(port:number,handler:HttpHandler,ready:(port:number)=>void){
  const shell=new ActiveXObject('WScript.Shell');

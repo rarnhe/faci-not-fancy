@@ -9,7 +9,7 @@ type View={space:string;target:number[];offset:number[];quaternion:number[];up:n
 type Scene={name:string;view:View;overlays:Overlay[];id:string;created_at:string;updated_at:string};
 const hash=(s:string)=>sha256(utf8(s));
 const EMPTY='{"scenes":[]}';
-export class Conflict extends Error{}
+export class Conflict extends Error{constructor(message:string){super(message);this.name='Conflict';}}
 function obj(v:unknown):Record<string,unknown>{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('expected object');return v as Record<string,unknown>;}
 function label(v:unknown,max:number){if(typeof v!=='string'||!v.trim()||v.trim().length>max||/[\x00-\x1f]/.test(v))throw Error('invalid text');return v.trim();}
 function vec(v:unknown,len:number){if(!Array.isArray(v)||v.length!==len||v.some(x=>typeof x!=='number'||!Number.isFinite(x)||Math.abs(x)>1e6))throw Error('invalid vector');return v as number[];}

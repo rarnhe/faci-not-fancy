@@ -1,7 +1,7 @@
 // @ts-nocheck
 // Ported from FACI-SVG-Compare 3f8bdcb935e48c49546f30450b1e7973460002df; incremental typing pending.
 /** Pure CAD UI geometry and responsive layout helpers (no DOM dependencies). */
-import { ellipseRadii, ellipseRectangleRelation } from '../shared/cad_geometry.ts';
+import { ellipseRadii, ellipseRectangleRelation } from '../../shared/cad_geometry.ts';
 const EPS = 1e-7;
 
 export const INITIAL_REFERENCE_SPLIT = 0.5;
