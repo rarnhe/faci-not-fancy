@@ -46,7 +46,7 @@ test('standalone release starts outside repository with Node only and reads/writ
  assert.deepEqual(readdirSync(release).sort(),['assets','cad_viewer.js','index.html','main.js','package.json']);
  // A completely separate directory, a different cwd, no NODE_PATH, no
  // custom loaders, no npm. Detect accidental external runtime dependencies.
- const env={...process.env,PORT:'0',FACI_NO_BROWSER:'1',NODE_PATH:'',NODE_OPTIONS:''};
+ const env:NodeJS.ProcessEnv={...process.env,PORT:'0',FACI_NO_BROWSER:'1',NODE_PATH:'',NODE_OPTIONS:''};
  delete env.FACI_ASSETS;
  const child=spawn(process.execPath,[join(release,'main.js')],{cwd:outside,env,stdio:['ignore','pipe','pipe']});
  let stdout='',stderr='';
