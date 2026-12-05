@@ -23,9 +23,9 @@ async function rebind(port:number){
 }
 for(const mode of modes)test(mode+' auto-exits after last page, preserves refresh/multiple pages and releases the same port',{timeout:90000},async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-lifecycle-host-')),assets=join(root,'assets'),temp=join(root,'tmp');
- mkdirSync(assets);mkdirSync(temp);copyFileSync(join(DIST,'assets','index.html'),join(assets,'index.html'));
+ mkdirSync(temp);if(mode!=='wscript'){mkdirSync(assets);copyFileSync(join(DIST,'assets','index.html'),join(assets,'index.html'));}
  const env:NodeJS.ProcessEnv={...process.env,TEMP:temp,TMP:temp,PORT:'0',FACI_ASSETS:assets};
- delete env.FACI_NO_BROWSER;
+ delete env.FACI_NO_BROWSER;if(mode==='wscript')delete env.FACI_ASSETS;
  let exe:string,args:string[];
  if(mode==='node'){exe=process.execPath;args=[join(ROOT,'src','hosts','node.ts')];}
  else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_wsh.js');copyFileSync(join(DIST,'FACInotFancy_wsh.js'),script);args=['//B','//E:JScript',script];}

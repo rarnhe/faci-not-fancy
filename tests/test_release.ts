@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,existsSync,writeFileSync,readFileSync,rmSync,readdirSync,statSync} from 'node:fs';
 import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {PSD_FIXTURE,OCTAVE_FIXTURE,buildEmbeddedFixture} from './embedded_fixture.ts';
 import {fileURLToPath} from 'node:url';
 import {buildRelease,validateClassicJScript,lowerClassicJScript} from '../build.ts';
 const ROOT=fileURLToPath(new URL('../',import.meta.url)),DIST=join(ROOT,'dist');
@@ -32,4 +34,26 @@ test('classic compiler lowers reserved words and regex literals, rejecting moder
  assert.throws(()=>validateClassicJScript('var f = () => 1;'));
  assert.throws(()=>validateClassicJScript('var r = /x/;'));
  assert.throws(()=>lowerClassicJScript('var r = /(?<=x)y/;'));
+});
+
+function payload(code:string,name:string){
+ const re=new RegExp('var '+name+'=\\[([\\s\\S]*?)\\]\\.join\\(""\\);'),match=re.exec(code);
+ assert.ok(match,'missing embedded payload '+name);
+ return Buffer.from(JSON.parse('['+match[1]+']').join(''),'base64');
+}
+test('WSH embeds exact HTML and both SVG byte streams, never copies measurement data',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-embedded-build-'));
+ try{
+  await buildEmbeddedFixture(join(root,'output'));
+  const code=readFileSync(join(root,'output','FACInotFancy_wsh.js'),'ascii');
+  validateClassicJScript(code);
+  assert.deepEqual(payload(code,'faciHtmlBase64'),readFileSync(join(ROOT,'assets','index.html')));
+  assert.deepEqual(payload(code,'faciPsdBase64'),PSD_FIXTURE);
+  assert.deepEqual(payload(code,'faciOctaveBase64'),OCTAVE_FIXTURE);
+  assert.deepEqual(readdirSync(join(root,'output','assets')).sort(),['README.md','index.html']);
+  await buildRelease({referenceAssets:root,outputDir:join(root,'missing')});
+  const empty=readFileSync(join(root,'missing','FACInotFancy_wsh.js'),'ascii');
+  assert.equal(payload(empty,'faciPsdBase64').length,0);
+  assert.equal(payload(empty,'faciOctaveBase64').length,0);
+ }finally{rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
 });
