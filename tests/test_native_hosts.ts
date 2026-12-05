@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {mkdtempSync,mkdirSync,copyFileSync,writeFileSync,readFileSync,rmSync,readdirSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createServer} from 'node:net';
 import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {parseNotes,serializeNotes} from '../src/core/notes.ts';
@@ -97,3 +98,57 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 if(!modes.length)test('native runtime test requires Windows or macOS',{skip:true},()=>{});
+
+test('Windows double-click host uses hidden Run/WinHTTP and releases the transport when the host exits',{skip:!windows,timeout:90000},async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-hidden-')),assets=join(root,'assets'),temp=join(root,'tmp');
+ mkdirSync(assets);mkdirSync(temp);
+ const script=join(root,'FACInotFancy_cscript.js');
+ copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);
+ copyFileSync(join(DIST,'assets','index.html'),join(assets,'index.html'));
+ const source=readFileSync(script,'ascii');
+ assert.ok(!/\.Exec\s*\(|\[['"]Exec['"]\]\s*\(/.test(source),'host must not call WshShell.Exec');
+ assert.match(source,/WinHttp\.WinHttpRequest\.5\.1/);
+ assert.match(source,/\.Run\(\s*[^,]+,\s*0\s*,\s*false\s*\)/);
+ assert.ok(source.includes('-WindowStyle Hidden'));
+ const exe=join(process.env.SystemRoot||'C:\\Windows','System32','wscript.exe');
+ const reserve=createServer();await new Promise<void>(r=>reserve.listen(0,'127.0.0.1',r));
+ const addr=reserve.address();assert.ok(addr&&typeof addr!=='string');const port=addr.port;
+ await new Promise<void>((r,j)=>reserve.close(e=>e?j(e):r()));
+ const env={...nativeEnv,TEMP:temp,TMP:temp,PORT:String(port)};
+ const child=spawn(exe,['//B','//E:JScript',script,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
+ const base='http://127.0.0.1:'+port;
+ let handshake:{port:number;control:number;token:string;pid:number}|undefined,folder:string|undefined;
+ try{
+  const deadline=Date.now()+35000;
+  while(Date.now()<deadline){
+   for(const name of readdirSync(temp)){
+    const candidate=join(temp,name,'ready.json');
+    if(name.startsWith('faci-http-')&&existsSync(candidate)){handshake=JSON.parse(readFileSync(candidate,'utf8'));folder=join(temp,name);break;}
+   }
+   if(handshake||child.exitCode!==null)break;await delay(100);
+  }
+  assert.ok(handshake,'hidden wscript transport did not publish readiness');
+  assert.equal(handshake.port,port);
+  const manifest=await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(15000)});
+  assert.equal(manifest.status,200);assert.equal((await manifest.json()).workbook,null);
+  assert.equal(await (await fetch(base+'/viewer/index.html')).text(),readFileSync(join(assets,'index.html'),'utf8'));
+  const denied=await fetch('http://127.0.0.1:'+handshake.control+'/stop',{method:'POST',body:'',signal:AbortSignal.timeout(10000)});
+  assert.equal(denied.status,403,'control endpoint must reject unauthenticated requests');
+  assert.equal((await fetch(base+'/viewer/cad-layout.json')).status,200,'unauthenticated stop must not affect service');
+  // Kill only the WSH parent, not the process tree: prove the proxy self-cleans.
+  const exited=once(child,'exit');child.kill();await exited;
+  const until=Date.now()+35000;let stopped=false;
+  while(Date.now()<until){
+   try{await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(500)});}catch{
+    try{process.kill(handshake.pid,0);}catch{if(!existsSync(folder!)){stopped=true;break;}}
+   }
+   await delay(200);
+  }
+  assert.ok(stopped,'hidden PowerShell proxy or rendezvous directory survived host exit');
+  console.log('wscript hidden Run + WinHTTP; unauthenticated stop rejected; parent-only shutdown cleanup: PASS');
+ }finally{
+  if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill();await exited;}
+  if(handshake){try{process.kill(handshake.pid);}catch{}}
+  rmSync(root,{recursive:true,force:true});
+ }
+});
