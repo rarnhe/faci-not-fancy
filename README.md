@@ -47,7 +47,11 @@ cscript //nologo //E:JScript dist\FACInotFancy_cscript.js
 ```
 Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证实际 System32 / SysWOW64 cscript（存在时）。也可使用 wscript.exe 双击运行。Windows 使用系统自带 Windows PowerShell/.NET TcpListener 作为纯 loopback TCP 字节传输适配器（嵌入脚本中；不分发 .ps1、不调用 Node、不需要安装第三方运行时）。WSH 通过 Run(command, 0, false) 隐藏启动 PowerShell，并用 WinHttpRequest 与独立的随机本地控制端口交换请求及响应，控制端口需要会话令牌；不使用 Exec 或标准输入输出管道。退出时代理通过父进程检测或心跳超时清理；所有 HTTP 路由、ZIP、XML、整数计算、JSON、CSV、数据访问由 WSH JavaScript 执行。macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程。若 Windows 企业策略禁用 PowerShell 或 COM，该宿主不能运行。
 
-均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--check、--sync-notes。默认只监听 127.0.0.1:8888，使用相邻 assets。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。初次从旧根目录迁移实际数据需要手工移动至 src/assets 或发布 assets。
+均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes。默认只监听 127.0.0.1:8888，使用相邻 assets。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。初次从旧根目录迁移实际数据需要手工移动至 src/assets 或发布 assets。
+
+### 浏览器与宿主生命周期
+
+默认 Node、JXA、WSH 共用页面生命周期：首次启动等待页面注册 60 秒；每个页面拥有独立 session ID，每 5 秒发心跳，切换可见状态时也更新；pagehide 使用 sendBeacon 通知关闭。最后一个页面关闭后保留 3 秒宽限期，刷新或新页面注册会取消退出；丢失关闭通知时，120 秒无心跳自动退出。页面后台定时器长时间冻结仍可能造成超时退出。WSH 通过既有认证控制接口 /stop 停止隐藏 PowerShell，再退出宿主；JXA 关闭 socket，Node 关闭 HTTP server。--no-browser 保持原来的常驻模式；--no-open 仅不自动打开浏览器，仍执行页面生命周期。不会自动终止占用端口的其他进程，也不实现重复启动复用。
 
 ### 分层
 

@@ -1,3 +1,4 @@
+import type {PageLifecycle} from './lifecycle.ts';
 import {CadState,extname} from './cad_service.ts';
 import {catalog,validName,csvFilesForKey} from './cad_svg_catalog.ts';
 import {sceneResponse,Conflict} from './scene_store.ts';
@@ -20,7 +21,7 @@ function asset(fs:FilePort,root:string,parts:string[]){
  return p;
 }
 function queryValue(query:string,key:string){for(const pair of query.split('&')){const i=pair.indexOf('=');if(i>=0&&decodeURIComponent(pair.slice(0,i))===key)return decodeURIComponent(pair.slice(i+1).replace(/\+/g,' '));}return '';}
-export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resources:BrowserResources){
+export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resources:BrowserResources,lifecycle?:PageLifecycle){
  const state=new CadState(root,fs,xml);state.refresh(true);refreshNotesSafely(state);let lastNotesScan=Date.now();
  const refresh=()=>{state.refresh();if(!state.warning&&Date.now()-lastNotesScan>=5000){lastNotesScan=Date.now();refreshNotesSafely(state);}};
  const handle=(req:HttpRequest):HttpResponse=>{
@@ -28,7 +29,16 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    if(!req.headers.host||!/^((127\.0\.0\.1|localhost)(:\d+)?|\[::1\](:\d+)?)$/i.test(req.headers.host))return json({error:'invalid host'},403);
    const mark=req.url.indexOf('?'),p=mark<0?req.url:req.url.slice(0,mark),q=mark<0?'':req.url.slice(mark+1),method=req.method;
    if(p.charAt(0)!=='/'||p.indexOf('//')===0||p.indexOf('#')>=0)return json({error:'invalid request target'},400);
-   if(method!=='GET'&&!(method==='POST'&&p==='/viewer/scenes.json'))return json({error:'method not allowed'},405);
+   if(method!=='GET'&&!(method==='POST'&&(p==='/viewer/scenes.json'||p==='/viewer/page-lifecycle')))return json({error:'method not allowed'},405);
+   if(p==='/viewer/page-lifecycle'){
+    if(method!=='POST')return json({error:'method not allowed'},405);
+    if(req.headers.origin!=='http://'+req.headers.host)return json({error:'cross origin'},403);
+    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return json({error:'JSON required'},415);
+    if(req.body.length>2048)return json({error:'lifecycle body too large'},400);
+    const value=JSON.parse(utf8Text(req.body));
+    if(lifecycle&&!lifecycle.receive(value))return json({error:'invalid lifecycle event'},400);
+    return json({ok:true});
+   }
    if(p==='/')return response(302,'text/plain',utf8(''),{Location:'/viewer/index.html'});
    if(p==='/viewer/index.html'){
     const path=resources.htmlPath||fs.join(root,'index.html');

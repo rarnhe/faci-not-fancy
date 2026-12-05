@@ -1,3 +1,4 @@
+import {LIFECYCLE_CHECK_MS} from '../core/lifecycle.ts';
 import {createServer,type IncomingMessage,type ServerResponse} from 'node:http';
 import {spawn} from 'node:child_process';
 import type {HttpHandler} from '../ports/http-port.ts';
@@ -17,4 +18,20 @@ export function openNodeBrowser(url:string){
  const cmd=process.platform==='win32'?'rundll32':process.platform==='darwin'?'open':'xdg-open';
  const args=process.platform==='win32'?['url.dll,FileProtocolHandler',url]:[url];
  const child=spawn(cmd,args,{stdio:'ignore',detached:true});child.on('error',e=>console.warn('Open browser:',e.message));child.unref();
+}
+
+export function serveNodeHttp(port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean){
+ const server=createNodeHttpServer(handler);
+ let timer:ReturnType<typeof setInterval>|undefined;
+ const clear=()=>{if(timer!==undefined){clearInterval(timer);timer=undefined;}};
+ server.on('error',e=>{clear();console.error(e);process.exitCode=1;});
+ server.on('close',clear);
+ server.listen(port,'127.0.0.1',()=>{
+  const a=server.address();if(!a||typeof a==='string')return;
+  ready(a.port);
+  timer=setInterval(()=>{
+   if(!shouldStop())return;
+   clear();server.close();server.closeIdleConnections();
+  },LIFECYCLE_CHECK_MS);
+ });
 }

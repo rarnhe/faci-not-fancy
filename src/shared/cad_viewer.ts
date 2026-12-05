@@ -2,6 +2,7 @@
 // Ported from FACI-SVG-Compare 3f8bdcb935e48c49546f30450b1e7973460002df; incremental typing pending.
 // Linked Fab/Subfab Excel CAD viewer. Each picture starts at (0,0) in local XY.
 import * as THREE from 'three';
+import {startPageLifecycle} from './page_lifecycle.ts';
 import {loadGifTexture,updateGifTextures} from './gif_texture.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { rectangleHeight, rectangleSpecs, ellipseElevation, worldRectFromEmu, ellipseRadii } from './cad_geometry.ts';
@@ -17,6 +18,7 @@ import {
   textboxFont, layoutTextboxText, textboxTextureResolution,
 } from './cad_ui.ts';
 
+startPageLifecycle();
 const EMU_TO_PX = 1 / 9525;
 export const layers = []; // read-only binding for browser integration tests
 const pointerStart = new WeakMap();
