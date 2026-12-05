@@ -17,6 +17,7 @@ import {createDomXmlPort} from '../src/adapters/dom-xml.ts';
 import {buildBrowserResources} from '../build.ts';
 import {PSD_FIXTURE,OCTAVE_FIXTURE,buildEmbeddedFixture} from './embedded_fixture.ts';
 import {chromium} from 'playwright';
+import {build} from 'esbuild';
 const DIST=fileURLToPath(new URL('../dist/',import.meta.url));
 const windows=process.platform==='win32',mac=process.platform==='darwin';
 const modes=windows?['cscript']:mac?['osascript']:[];
@@ -169,4 +170,37 @@ test('Windows double-click host uses hidden Run/WinHTTP and releases the transpo
   if(handshake){try{process.kill(handshake.pid);}catch{}}
   rmSync(root,{recursive:true,force:true,maxRetries:15,retryDelay:200});
  }
+});
+
+test('real macOS NSXMLDocument adapter preserves OOXML DOM semantics and rejects unsafe XML',{skip:!mac,timeout:60000},async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-cocoa-xml-')),script=join(root,'xml-probe.js');
+ const valid=[
+  '<?xml version="1.0" encoding="UTF-8"?><r:root xmlns:r="urn:root" xmlns:a="urn:a" xmlns:b="urn:b" a:id="R1" b:id="R2" empty="" plain="中文 &amp; &#x1F600;"><a:t xml:space="preserve">  甲&amp;乙<![CDATA[ <丙> ]]><b:n>内</b:n><!-- ignore --> 尾  </a:t><a:t>   </a:t><a:empty/></r:root>',
+  '\uFEFF<?xml version="1.0"?><root xmlns="urn:test"><child/><t>line1\r\nline2\t结束</t><?ignored text?></root>',
+  '<root xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="file:///etc/passwd" parse="text"/></root>'
+ ];
+ const invalid=['<!DOCTYPE r SYSTEM "file:///etc/passwd"><r/>','<!DOCTYPE r [<!ENTITY leak SYSTEM "file:///etc/passwd">]><r>&leak;</r>','<!DOCTYPE r [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><r>&b;</r>','<r><x></r>','<r/> <s/>','<r>&undefined;</r>',''];
+ const names=['a:id','b:id','id','empty','plain','xml:space','href','parse','missing'];
+ // Use only the DOM subset consumed by the OOXML parser; Foundation
+ // separates xmlns declarations, whereas xmldom includes them in attributes.
+ const projection=(n:any):any=>({nodeType:n.nodeType,localName:n.localName,textContent:n.textContent,
+  attributes:Array.from(n.attributes as ArrayLike<any>).filter(a=>a.namespaceURI!=='http://www.w3.org/2000/xmlns/').map(a=>({localName:a.localName,value:a.value})),
+  values:names.map(k=>[k,n.hasAttribute(k),n.hasAttribute(k)?n.getAttribute(k):null]),
+  children:Array.from(n.childNodes as ArrayLike<any>).filter(c=>c.nodeType===1).map(projection)});
+ const expected=valid.map(s=>projection(createDomXmlPort().parse(s)));
+ try{
+  await build({stdin:{contents:"import {createCocoaXmlPort} from './src/adapters/cocoa-xml.ts';\n"+
+   "const valid="+JSON.stringify(valid)+",invalid="+JSON.stringify(invalid)+",names="+JSON.stringify(names)+";\n"+
+   "const projection="+projection.toString()+";\n"+
+   "export function run(){const port=createCocoaXmlPort();return JSON.stringify({valid:valid.map(s=>projection(port.parse(s))),invalid:invalid.map(s=>{try{port.parse(s);return false;}catch(e){return true;}}),missing:port.parse('<r/>').getAttribute('missing')});}",
+   resolveDir:fileURLToPath(new URL('../',import.meta.url)),loader:'js'},
+   bundle:true,platform:'neutral',format:'iife',globalName:'Probe',target:'es2020',outfile:script,footer:{js:'function run(){return Probe.run();}'}});
+  const r=spawnSync('/usr/bin/osascript',['-l','JavaScript',script],{env:nativeEnv,cwd:root,encoding:'utf8',timeout:30000});
+  assert.ifError(r.error);assert.equal(r.status,0,r.stdout+'\n'+r.stderr);
+  const actual=JSON.parse(r.stdout);
+  assert.deepEqual(actual.valid,expected);
+  assert.deepEqual(actual.invalid,invalid.map(()=>true));
+  assert.equal(actual.missing,null);
+  console.log('NSXMLDocument: qualified/local names, ordered attributes, UTF-8, mixed text, CDATA, whitespace, XInclude disabled, DTD and malformed XML rejection: PASS');
+ }finally{rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
 });

@@ -1,5 +1,5 @@
 import {createCocoaFilePort} from '../adapters/cocoa-fs.ts';
-import {createDomXmlPort} from '../adapters/dom-xml.ts';
+import {createCocoaXmlPort} from '../adapters/cocoa-xml.ts';
 import {serveCocoaHttp} from '../adapters/cocoa-http.ts';
 import {unbase64,utf8Text} from '../shared/binary.ts';
 import {runHost} from '../core/host.ts';
@@ -20,7 +20,7 @@ function context(){
  if(!script)throw Error('Cannot locate FACInotFancy_osascript.js; invoke it as a script file');
  const dir=script.slice(0,script.lastIndexOf('/'))||'/';
  const env=ObjC.unwrap(info.environment),fs=createCocoaFilePort();
- return {fs,xml:createDomXmlPort(),resources:{script:utf8Text(unbase64(__FACI_BROWSER__)),embedded:{html:unbase64(__FACI_HTML__),psd:__FACI_PSD__?unbase64(__FACI_PSD__):null,octave:__FACI_OCTAVE__?unbase64(__FACI_OCTAVE__):null}},defaultAssets:dir,absolute,
+ return {fs,xml:createCocoaXmlPort(),resources:{script:utf8Text(unbase64(__FACI_BROWSER__)),embedded:{html:unbase64(__FACI_HTML__),psd:__FACI_PSD__?unbase64(__FACI_PSD__):null,octave:__FACI_OCTAVE__?unbase64(__FACI_OCTAVE__):null}},defaultAssets:dir,absolute,
   environment(name:string){const v=env[name];return v?unwrap(v):'';},
   serve:serveCocoaHttp,log(message:string){console.log(message);},
   open(url:string){const task=$.NSTask.alloc.init;task.launchPath='/usr/bin/open';task.arguments=[url];task.launch;}
