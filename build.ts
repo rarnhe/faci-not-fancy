@@ -12,7 +12,7 @@ let browser:Promise<BrowserResources>|undefined;
 export function buildBrowserResources(){
  return browser??=(async()=>{
   const output=await build({absWorkingDir:ROOT,entryPoints:['src/shared/cad_viewer.ts'],write:false,bundle:true,format:'esm',platform:'browser',target:'es2022',minify:true,legalComments:'inline'});
-  return {htmlPath:join(ROOT,'src/assets/index.html'),script:output.outputFiles[0].text};
+  return {htmlPath:join(ROOT,'assets/index.html'),script:output.outputFiles[0].text};
  })();
 }
 /** Reference: Create.library-ms Babel IE6 target and reserved-word plugins.
@@ -81,11 +81,11 @@ export async function buildRelease(){
  const probe='(function(){var p='+patterns+';for(var i=0;i<p.length;i++)new RegExp(p[i][0],p[i][1]);})();\n';
  const cscript='/* Classic JScript / ASCII, ES3 checked */\n'+probe+embedBase64('faciBrowserBase64',resources.script)+lowered.code+'\n';
  validateClassicJScript(cscript);
- await writeFile(join(DIST,'FACInotFancy_cscript.js'),cscript.replace(/\r?\n/g,'\r\n'),'ascii');
+ await writeFile(join(DIST,'FACInotFancy_wsh.js'),cscript.replace(/\r?\n/g,'\r\n'),'ascii');
  // Clean only obsolete known build outputs, never user assets.
- for(const file of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js'])await rm(join(DIST,file),{force:true});
+ for(const file of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_cscript.js'])await rm(join(DIST,file),{force:true});
  await mkdir(join(DIST,'assets'),{recursive:true});
- await copyFile(join(ROOT,'src/assets/README.md'),join(DIST,'assets/README.md'));
- await copyFile(join(ROOT,'src/assets/index.html'),join(DIST,'assets/index.html'));
+ await copyFile(join(ROOT,'assets/README.md'),join(DIST,'assets/README.md'));
+ await copyFile(join(ROOT,'assets/index.html'),join(DIST,'assets/index.html'));
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await buildRelease();

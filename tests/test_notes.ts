@@ -16,7 +16,10 @@ test('portable notes CSV preserves quoted UTF-8 remarks, deduplicates and sorts 
   const fs=createNodeFilePort();assert.equal(notesPath(join(root,'drawing.xlsx')),path);
   assert.deepEqual(syncNotes(fs,path,[]),[]);assert.equal(existsSync(path),false);
   const existing=[{folder:'Z_MACHINE',timestamp:DATE,note:MANUAL}];
-  writeFileSync(path,serializeNotes(existing));
+  writeFileSync(path,'\uFEFF文本框,时间,备注\r\n'+serializeNotes(existing).slice(1));
+  syncNotes(fs,path,[{folder:'Z_MACHINE',timestamp:DATE}]);
+  assert.equal(readFileSync(path,'utf8'),serializeNotes(existing));
+  assert.ok(readFileSync(path,'utf8').startsWith('\uFEFFZ_MACHINE,'));
   assert.deepEqual(parseNotes(readFileSync(path,'utf8')),existing);
   const old=statSync(path).mtimeMs;
   syncNotes(fs,path,[{folder:'Z_MACHINE',timestamp:DATE}]);assert.equal(statSync(path).mtimeMs,old);
@@ -35,6 +38,7 @@ test('real XLSX discovery registers only valid paired dates and catalog reads ex
  const workbook=readFileSync(join(root,'drawing.xlsx')),path=join(root,'drawing.csv');
  const {server,state}=await createApplication(root);
  try{
+  assert.ok(readFileSync(path,'utf8').startsWith('\uFEFFA_MACHINE,'));
   const initial=parseNotes(readFileSync(path,'utf8'));
   assert.deepEqual(initial,[{folder:'A_MACHINE',timestamp:DATE,note:''},{folder:'Z_MACHINE',timestamp:DATE,note:''}]);
   assert.equal(state.sheets[0].objects[2].alt_text,undefined);

@@ -18,7 +18,7 @@ import {buildBrowserResources} from '../build.ts';
 import {chromium} from 'playwright';
 const DIST=fileURLToPath(new URL('../dist/',import.meta.url));
 const windows=process.platform==='win32',mac=process.platform==='darwin';
-const modes=windows?['cscript']:mac?['osascript','automator']:[];
+const modes=windows?['wsh']:mac?['osascript','automator']:[];
 const nativeEnv:NodeJS.ProcessEnv={...process.env,FACI_NO_BROWSER:'1',PORT:'0',PATH:windows?join(process.env.SystemRoot||'C:\\Windows','System32')+';'+(process.env.SystemRoot||'C:\\Windows'):'/usr/bin:/bin:/usr/sbin:/sbin',NODE_PATH:'',NODE_OPTIONS:''};
 delete nativeEnv.FACI_ASSETS;delete nativeEnv.FACI_NODE;
 for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD with no Node in PATH or sibling files',async()=>{
@@ -43,6 +43,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    }
   }
   run('--sync-notes');
+  assert.ok(readFileSync(notePath,'utf8').startsWith('\uFEFFA_MACHINE,'),'native CSV has no header');
   const first=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(first,[{folder:'A_MACHINE',timestamp:DATE,note:''},{folder:'Z_MACHINE',timestamp:DATE,note:''}]);
   first[1].note=MANUAL;writeFileSync(notePath,serializeNotes(first));pair(assets,'Z_MACHINE',EARLIER);
   run('--sync-notes');const second=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(second.map(r=>[r.folder,r.timestamp,r.note]),[['A_MACHINE',DATE,''],['Z_MACHINE',EARLIER,''],['Z_MACHINE',DATE,MANUAL]]);
@@ -102,8 +103,8 @@ if(!modes.length)test('native runtime test requires Windows or macOS',{skip:true
 test('Windows double-click host uses hidden Run/WinHTTP and releases the transport when the host exits',{skip:!windows,timeout:90000},async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-hidden-')),assets=join(root,'assets'),temp=join(root,'tmp');
  mkdirSync(assets);mkdirSync(temp);
- const script=join(root,'FACInotFancy_cscript.js');
- copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);
+ const script=join(root,'FACInotFancy_wsh.js');
+ copyFileSync(join(DIST,'FACInotFancy_wsh.js'),script);
  copyFileSync(join(DIST,'assets','index.html'),join(assets,'index.html'));
  const source=readFileSync(script,'ascii');
  assert.ok(!/\.Exec\s*\(|\[['"]Exec['"]\]\s*\(/.test(source),'host must not call WshShell.Exec');

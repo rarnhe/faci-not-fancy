@@ -1,7 +1,7 @@
 import type {FilePort} from '../ports/file-port.ts';
 export interface NoteKey {folder:string;timestamp:string}
 export interface NoteRow extends NoteKey {note:string}
-export const NOTE_HEADER=['文本框','时间','备注'];
+const LEGACY_NOTE_HEADER=['文本框','时间','备注'];
 // No Node, DOM, Map, Set, JSON or modern array methods: also runs in WSH.
 export function validTimestamp(s:string):boolean{
  if(!/^\d{14}$/.test(s))return false;
@@ -39,7 +39,7 @@ function parseFields(raw:string):string[][]{
 }
 export function parseNotes(raw:string):NoteRow[]{
  const fields=parseFields(raw),out:NoteRow[]=[];const seen:{[key:string]:boolean}={};
- if(fields.length&&fields[0].join(',')===NOTE_HEADER.join(','))fields.shift();
+ if(fields.length&&fields[0].join(',')===LEGACY_NOTE_HEADER.join(','))fields.shift();
  for(let i=0;i<fields.length;i++){
   const f=fields[i];if(f.length===1&&!f[0])continue;
   if(f.length!==3)throw Error('Notes CSV must contain exactly three columns');
@@ -53,7 +53,7 @@ export function parseNotes(raw:string):NoteRow[]{
 function field(s:string){return /[",\r\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
 export function serializeNotes(rows:NoteRow[]):string{
  const sorted=rows.slice().sort((a,b)=>cmp(a.folder,b.folder)||cmp(a.timestamp,b.timestamp));
- let out='\uFEFF'+NOTE_HEADER.join(',')+'\r\n';
+ let out='\uFEFF';
  for(let i=0;i<sorted.length;i++){const r=sorted[i];out+=field(r.folder)+','+r.timestamp+','+field(r.note)+'\r\n';}
  return out;
 }
@@ -66,13 +66,14 @@ export function mergeNotes(existing:NoteRow[],keys:NoteKey[]):NoteRow[]{
  }
  return rows.sort((a,b)=>cmp(a.folder,b.folder)||cmp(a.timestamp,b.timestamp));
 }
-/** No key deletion or legacy ALT import; unchanged files are never rewritten. */
+/** No key deletion or legacy ALT import; remove old headers once, otherwise write only newly discovered keys. */
 export function syncNotes(fs:FilePort,path:string,keys:NoteKey[]):NoteRow[]{
  const kind=fs.stat(path);
  if(kind!=='missing'&&kind!=='file')throw Error('Invalid notes CSV path: '+path);
  const raw=kind==='missing'?null:fs.readText(path);
  const old=raw===null?[]:parseNotes(raw),rows=mergeNotes(old,keys);
- if(rows.length!==old.length)fs.replaceText(path,serializeNotes(rows),raw);
+ const legacy=raw!==null&&parseFields(raw).length>0&&parseFields(raw)[0].join(',')===LEGACY_NOTE_HEADER.join(',');
+ if(rows.length!==old.length||legacy)fs.replaceText(path,serializeNotes(rows),raw);
  return rows;
 }
 export function notesFor(rows:NoteRow[],folder:string,dates:string[]):{[date:string]:string}{

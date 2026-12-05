@@ -7,7 +7,7 @@ import {createCoreApplication} from '../core/application.ts';
 import {buildBrowserResources} from '../../build.ts';
 import {runHost} from '../core/host.ts';
 
-const ROOT=fileURLToPath(new URL('../../',import.meta.url)),ASSETS=join(ROOT,'src','assets');
+const ROOT=fileURLToPath(new URL('../../',import.meta.url)),ASSETS=join(ROOT,'assets');
 export async function createApplication(root=ASSETS){
  const resources=await buildBrowserResources(),app=createCoreApplication(root,createNodeFilePort(),createDomXmlPort(),resources);
  return {state:app.state,server:createNodeHttpServer(app.handle)};

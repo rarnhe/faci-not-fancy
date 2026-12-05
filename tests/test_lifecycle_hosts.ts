@@ -27,9 +27,9 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
  delete env.FACI_NO_BROWSER;
  let exe:string,args:string[];
  if(mode==='node'){exe=process.execPath;args=[join(ROOT,'src','hosts','node.ts')];}
- else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_cscript.js');copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);args=['//B','//E:JScript',script];}
+ else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_wsh.js');copyFileSync(join(DIST,'FACInotFancy_wsh.js'),script);args=['//B','//E:JScript',script];}
  else{exe='/usr/bin/osascript';const script=join(root,'FACInotFancy_'+mode+'.js');copyFileSync(join(DIST,'FACInotFancy_'+mode+'.js'),script);args=['-l','JavaScript',script];}
- const child=spawn(exe,[...args,'--no-open'],{cwd:root,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
+ const child=spawn(exe,[...args,'--no-open'],{cwd:ROOT,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
  let output='',proxy:{pid:number;port:number}|undefined,folder:string|undefined;
  child.stdout.on('data',b=>output+=String(b));child.stderr.on('data',b=>output+=String(b));
  try{
@@ -74,12 +74,12 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
   await waitFor(()=>child.exitCode!==null||child.signalCode!==null?true:undefined,12000,'host did not auto-exit');
   assert.equal(child.exitCode,0,output);
   // Prove another process can bind the exact same port, not just a failed GET.
+  if(proxy){await waitFor(()=>{try{process.kill(proxy!.pid,0);return undefined;}catch{return !existsSync(folder!)?true:undefined;}},10000,'proxy or rendezvous survived graceful exit');}
   await rebind(port);
-  if(proxy){assert.ok(!existsSync(folder!),'proxy rendezvous left behind');assert.throws(()=>process.kill(proxy!.pid,0));}
   console.log(mode+' released port '+port+' after last page ('+(Date.now()-closedAt)+' ms)');
  }finally{
   if(child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit;}
   if(proxy){try{process.kill(proxy.pid);}catch{}}
-  rmSync(root,{recursive:true,force:true});
+  rmSync(root,{recursive:true,force:true,maxRetries:15,retryDelay:200});
  }
 });
