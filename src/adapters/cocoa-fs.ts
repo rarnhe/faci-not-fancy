@@ -6,7 +6,8 @@ export function createCocoaFilePort():FilePort{
  ObjC.import('Foundation');
  const manager=$.NSFileManager.defaultManager;
  const ns=(s:string)=>$.NSString.stringWithString(s);
- const unwrap=(v:any):string=>typeof v==='string'?v:String(ObjC.unwrap(v));
+ const raw=(v:any)=>v===null||v===undefined||typeof v==='string'||typeof v==='number'||typeof v==='boolean'?v:ObjC.unwrap(v);
+ const unwrap=(v:any):string=>String(raw(v));
  const join=(p:string,n:string)=>p.replace(/\/+$/,'')+'/'+n;
  const stat=(path:string):EntryKind=>{
   const attrs=manager.attributesOfItemAtPathError(ns(path),null);
@@ -25,8 +26,8 @@ export function createCocoaFilePort():FilePort{
   return unwrap(value);
  };
  return {join,stat,readText,
- readBytes(path,max){if(stat(path)!=='file')throw Error('Not a regular file: '+path);const attrs=ObjC.unwrap(manager.attributesOfItemAtPathError(ns(path),null));if(Number(ObjC.unwrap(attrs.NSFileSize))>max)throw Error('File size limit: '+path);const data=$.NSData.dataWithContentsOfFile(ns(path));if(!data||Number(data.length)>max)throw Error('File read/size failure: '+path);return unbase64(unwrap(data.base64EncodedStringWithOptions(0)));},
- signature(path){const attrs=ObjC.unwrap(manager.attributesOfItemAtPathError(ns(path),null));if(!attrs)throw Error('Missing file: '+path);return ['NSFileSize','NSFileModificationDate','NSFileSystemFileNumber'].map(k=>String(ObjC.unwrap(attrs[k]))).join(':');},
+ readBytes(path,max){if(stat(path)!=='file')throw Error('Not a regular file: '+path);const attrs=ObjC.unwrap(manager.attributesOfItemAtPathError(ns(path),null));if(Number(raw(attrs.NSFileSize))>max)throw Error('File size limit: '+path);const data=$.NSData.dataWithContentsOfFile(ns(path));if(!data||Number(data.length)>max)throw Error('File read/size failure: '+path);return unbase64(unwrap(data.base64EncodedStringWithOptions(0)));},
+ signature(path){const attrs=ObjC.unwrap(manager.attributesOfItemAtPathError(ns(path),null));if(!attrs)throw Error('Missing file: '+path);return ['NSFileSize','NSFileModificationDate','NSFileSystemFileNumber'].map(k=>String(raw(attrs[k]))).join(':');},
  newId(){return unwrap($.NSUUID.UUID.UUIDString).toLowerCase();},
  listEntries(path){
   const names=ObjC.unwrap(manager.contentsOfDirectoryAtPathError(ns(path),null));

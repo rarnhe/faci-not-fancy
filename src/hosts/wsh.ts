@@ -1,28 +1,22 @@
 import {createActiveXFilePort} from '../adapters/activex-fs.ts';
-import {runNativeHost} from '../core/native-host.ts';
+import {createActiveXXmlPort} from '../adapters/activex-xml.ts';
+import {serveActiveXHttp} from '../adapters/activex-http.ts';
+import {runHost} from '../core/host.ts';
 declare const WScript:any;
 declare const ActiveXObject:any;
-function quote(s:string):string{
- // WshShell.Run expands environment placeholders; reject them rather than
- // silently reinterpret paths. Arguments never pass through cmd.exe.
- if(/[%"\r\n]/.test(s))throw Error('Unsupported command argument: '+s);
- return '"'+s.replace(/\\+$/,m=>m+m)+'"';
-}
+declare const __FACI_HTML__:string;
+declare const __FACI_BROWSER__:string;
 try{
- const fso=new ActiveXObject('Scripting.FileSystemObject');
- const shell=new ActiveXObject('WScript.Shell'),env=shell.Environment('PROCESS');
+ const fso=new ActiveXObject('Scripting.FileSystemObject'),shell=new ActiveXObject('WScript.Shell'),env=shell.Environment('PROCESS'),fs=createActiveXFilePort();
  const args:string[]=[];for(let i=0;i<WScript.Arguments.length;i++)args.push(String(WScript.Arguments.Item(i)));
- const fs=createActiveXFilePort();
- const output=runNativeHost(args,{
-  fs,releaseDir:String(fso.GetParentFolderName(WScript.ScriptFullName)),
+ const consoleHost=/cscript\.exe$/i.test(String(WScript.FullName));
+ const log=(s:string)=>{if(consoleHost)WScript.StdOut.WriteLine(s);};
+ const output=runHost(args,{
+  fs,xml:createActiveXXmlPort(),resources:{html:__FACI_HTML__,script:__FACI_BROWSER__},defaultAssets:fs.join(String(fso.GetParentFolderName(WScript.ScriptFullName)),'assets'),
   absolute(p){return String(fso.GetAbsolutePathName(p));},
   environment(n){return String(env.Item(n)||'');},
-  temporaryPath(){return fs.join(String(fso.GetSpecialFolder(2).Path),String(fso.GetTempName()));},
-  removeTemp(p){if(fso.FileExists(p))fso.DeleteFile(p,true);},
-  invoke(executable,argv){
-   const cmd=[quote(executable)];for(let i=0;i<argv.length;i++)cmd.push(quote(argv[i]));
-   return Number(shell.Run(cmd.join(' '),1,true));
-  }
+  serve:serveActiveXHttp,log,
+  open(url){shell.Run('rundll32.exe url.dll,FileProtocolHandler '+url,1,false);}
  });
- WScript.Echo(output);
-}catch(e){WScript.StdErr.WriteLine('FACI WSH: '+String(e));WScript.Quit(1);}
+ if(consoleHost)log(output);else if(args.indexOf('--check')>=0||args.indexOf('--sync-notes')>=0)WScript.Echo(output);
+}catch(e){const message='FACI WSH: '+String(e);try{WScript.StdErr.WriteLine(message);}catch(_){WScript.Echo(message);}WScript.Quit(1);}
