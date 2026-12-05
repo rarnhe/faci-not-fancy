@@ -17,7 +17,7 @@ function zip(parts:Map<string,Buffer>){
 // 2x2 red/green GIF, 240ms then 360ms; one loops, one has no repeat extension.
 export const loopingGif=Buffer.from('R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQIGAAAACwAAAAAAgACAAAIBgABCAQQEAAh+QQIJAAAACwAAAAAAgACAIEA/wAAAAAAAAAAAAAIBgABCAQQEAA7','base64');
 export const onceGif=Buffer.from('R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH5BAgYAAAALAAAAAACAAIAAAgGAAEIBBAQACH5BAgkAAAALAAAAAACAAIAgQD/AAAAAAAAAAAAAAgGAAEIBBAQADs=','base64');
-export function gifWorkbook(){
+export function gifWorkbook(withNotesShapes=false){
  const p=new Map<string,Buffer>(),add=(k:string,s:string)=>p.set(k,Buffer.from(s));
  const ns='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
  const rel=(id:string,type:string,target:string)=>'<Relationship Id="'+id+'" Type="'+ns+'/'+type+'" Target="'+target+'"/>';
@@ -31,7 +31,12 @@ export function gifWorkbook(){
   add('xl/worksheets/_rels/sheet'+i+'.xml.rels',rels(rel('d','drawing','../drawings/drawing'+i+'.xml')));
   const mark=(tag:string,row:number)=>'<xdr:'+tag+'><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>'+row+'</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:'+tag+'>';
   const pic='<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="background"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="im"/></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="7620000" cy="3810000"/></a:xfrm></xdr:spPr></xdr:pic>';
-  add('xl/drawings/drawing'+i+'.xml','<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="'+ns+'"><xdr:twoCellAnchor>'+mark('from',0)+mark('to',20)+pic+'<xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>');
+  const shape=(id:number,name:string,kind:string,x:number,y:number,w:number,h:number,visible:string,descr:string)=>{
+   const markY=(tag:string,v:number)=>'<xdr:'+tag+'><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>'+Math.floor(v/190500)+'</xdr:row><xdr:rowOff>'+v%190500+'</xdr:rowOff></xdr:'+tag+'>';
+   return '<xdr:twoCellAnchor>'+markY('from',y)+markY('to',y+h)+'<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="'+id+'" name="'+name+'" descr="'+descr+'"/><xdr:cNvSpPr'+(kind==='textbox'?' txBox="1"':'')+'/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="'+x+'" y="'+y+'"/><a:ext cx="'+w+'" cy="'+h+'"/></a:xfrm><a:prstGeom prst="'+(kind==='textbox'?'rect':kind)+'"/><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr/><a:p><a:r><a:t>'+visible+'</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>';
+  };
+  const extra=withNotesShapes?shape(2,'Textbox','textbox',1000000,500000,5000000,2800000,i===1?'Z_MACHINE':'A_MACHINE','')+shape(3,'Ellipse','ellipse',2000000,1500000,500000,500000,'P1','20261204000000 OLD_ALT_MUST_NOT_IMPORT'):'';
+  add('xl/drawings/drawing'+i+'.xml','<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="'+ns+'"><xdr:twoCellAnchor>'+mark('from',0)+mark('to',20)+pic+'<xdr:clientData/></xdr:twoCellAnchor>'+extra+'</xdr:wsDr>');
   add('xl/drawings/_rels/drawing'+i+'.xml.rels',rels(rel('im','image','../media/image'+i+'.gif')));
  }
  p.set('xl/media/image1.gif',loopingGif);p.set('xl/media/image2.gif',onceGif);return zip(p);
