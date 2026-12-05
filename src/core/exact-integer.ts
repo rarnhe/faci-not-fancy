@@ -1,7 +1,7 @@
 /** Exact signed decimal integers; no native BigInt or floating products.
  * Coordinate inputs are safe integers, but their products need not be.
  */
-function magnitude(s:string){return s.replace(/^0+(?=\d)/,'');}
+function magnitude(s:string){return s.replace(/^0+/,'')||'0';}
 function compare(a:string,b:string){return a.length-b.length||(a<b?-1:a>b?1:0);}
 function plus(a:string,b:string){let carry=0,s='';for(let i=a.length-1,j=b.length-1;i>=0||j>=0||carry;i--,j--){const n=(i>=0?Number(a.charAt(i)):0)+(j>=0?Number(b.charAt(j)):0)+carry;s=String(n%10)+s;carry=Math.floor(n/10);}return magnitude(s);}
 function minus(a:string,b:string){let borrow=0,s='';for(let i=a.length-1,j=b.length-1;i>=0;i--,j--){let n=Number(a.charAt(i))-(j>=0?Number(b.charAt(j)):0)-borrow;borrow=n<0?1:0;if(borrow)n+=10;s=String(n)+s;}return magnitude(s);}

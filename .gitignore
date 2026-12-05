@@ -166,5 +166,6 @@ assets/**/*.csv
 # Local development assets (never commit actual engineering data)
 /src/assets/**
 !/src/assets/README.md
+!/src/assets/index.html
 # Keep legacy root assets ignored during manual migration
 /assets/**

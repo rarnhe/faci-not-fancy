@@ -30,7 +30,10 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    if(p.charAt(0)!=='/'||p.indexOf('//')===0||p.indexOf('#')>=0)return json({error:'invalid request target'},400);
    if(method!=='GET'&&!(method==='POST'&&p==='/viewer/scenes.json'))return json({error:'method not allowed'},405);
    if(p==='/')return response(302,'text/plain',utf8(''),{Location:'/viewer/index.html'});
-   if(p==='/viewer/index.html')return text(resources.html,'text/html; charset=utf-8');
+   if(p==='/viewer/index.html'){
+    const path=resources.htmlPath||fs.join(root,'index.html');
+    return response(200,'text/html; charset=utf-8',fs.readBytes(path,2*1024*1024));
+   }
    if(p==='/viewer/cad_viewer.js')return text(resources.script,'text/javascript; charset=utf-8');
    if(p==='/viewer/cad-layout.json'||p==='/viewer/workbook-status.json'){refresh();return json(p==='/viewer/cad-layout.json'?state.getManifest():{content_revision:state.revision,reload_warning:state.warning});}
    const img=p.match(/^\/viewer\/cad-image\/(\d+)\/(\d+)$/);

@@ -14,7 +14,7 @@ import {
   SVG_COLOR_CHOICES,SVG_LINE_WIDTHS,SVG_LINE_TYPES,fitLegendSubmenu,nextPageZoom,mergeSvgStyle,svgCurveNodes,restyleSvgMarkup,
   cadOutlineSpec,recolorOctaveGeometry,octavePointScale,octavePointNodes,octaveLineNodes,
   cadOutlineSegments,rectangleHasAltText,planarOutlineVertices,
-} from '../src/adapters/browser/cad_ui.ts';
+} from '../src/shared/cad_ui.ts';
 
 const shape=(kind,x,y,width,height,text,rotation=0)=>({
   type:'shape',shape_kind:kind,text,

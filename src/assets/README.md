@@ -7,3 +7,6 @@ Only new valid paired SVG measurements add empty note rows. Existing notes are p
 Keep the 14-digit timestamp as text when editing in Excel.
 Builds do not copy, clean or overwrite actual XLSX, SVG, CSV or JSON user files.
 Original XLSX is never served by HTTP.
+
+index.html is the shared application page; the host reads it directly at runtime.
+The build copies only index.html and README.md to dist/assets, not engineering data.

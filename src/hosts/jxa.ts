@@ -4,7 +4,6 @@ import {serveCocoaHttp} from '../adapters/cocoa-http.ts';
 import {runHost} from '../core/host.ts';
 declare const ObjC:any;
 declare const $:any;
-declare const __FACI_HTML__:string;
 declare const __FACI_BROWSER__:string;
 function unwrap(v:any):string{return typeof v==='string'?v:String(ObjC.unwrap(v));}
 function context(){
@@ -16,7 +15,7 @@ function context(){
  for(let i=0;i<args.length;i++)if(/(?:^|\/)FACInotFancy_(?:osascript|automator)\.js$/.test(unwrap(args[i]))){script=absolute(unwrap(args[i]));break;}
  const dir=script?script.slice(0,script.lastIndexOf('/')):unwrap(manager.currentDirectoryPath);
  const env=ObjC.unwrap(info.environment),fs=createCocoaFilePort();
- return {fs,xml:createDomXmlPort(),resources:{html:__FACI_HTML__,script:__FACI_BROWSER__},defaultAssets:fs.join(dir,'assets'),absolute,
+ return {fs,xml:createDomXmlPort(),resources:{htmlPath:script?fs.join(fs.join(dir,'assets'),'index.html'):undefined,script:__FACI_BROWSER__},defaultAssets:fs.join(dir,'assets'),absolute,
   environment(name:string){const v=env[name];return v?unwrap(v):'';},
   serve:serveCocoaHttp,log(message:string){console.log(message);},
   open(url:string){const task=$.NSTask.alloc.init;task.launchPath='/usr/bin/open';task.arguments=[url];task.launch;}

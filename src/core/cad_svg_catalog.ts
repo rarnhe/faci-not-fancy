@@ -4,9 +4,9 @@ import {ellipseRectangleRelation,worldRectFromEmu} from '../shared/cad_geometry.
 import type {Sheet,DrawingObject,Axis,Catalog,MeasurementKey} from '../shared/types.ts';
 const axes:Axis[]=['X','Y','Z'];
 function matches(s:string,re:RegExp,group:number,accept?:(m:RegExpExecArray)=>boolean){const out:string[]=[];let m:RegExpExecArray|null;while((m=re.exec(s))!==null){if(!accept||accept(m))out.push(m[group]);}return out;}
-const stamps=(s:string)=>matches(s,/_(\d{14})(?=_)/g,1);
+const stamps=(s:string)=>matches(s,/_(\d{14})/g,1,m=>s.charAt(m.index+15)==='_');
 const csvStamps=(s:string)=>matches(s,/\d{14}/g,0,m=>!/\d/.test(s.charAt(m.index-1))&&!/\d/.test(s.charAt(m.index+14)));
-const directions=(s:string)=>matches(s,/(?:^|[_-])\+([XYZ])(?=[_.-])/gi,1).map(x=>x.toUpperCase());
+const directions=(s:string)=>matches(s,/\+([XYZ])/gi,1,m=>(m.index===0||/[_-]/.test(s.charAt(m.index-1)))&&/[_.-]/.test(s.charAt(m.index+2))).map(x=>x.toUpperCase());
 export function timestampSeconds(s:string):number|undefined{
  if(!validTimestamp(s))return;
  const date=new Date(0);date.setUTCFullYear(Number(s.slice(0,4)),Number(s.slice(4,6))-1,Number(s.slice(6,8)));date.setUTCHours(Number(s.slice(8,10)),Number(s.slice(10,12)),Number(s.slice(12)),0);return date.getTime()/1000;

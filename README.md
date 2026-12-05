@@ -28,23 +28,24 @@ npm install
 dist/
 ├── FACInotFancy_osascript.js
 ├── FACInotFancy_automator.js
-├── FACInotFancy_wscript.js
+├── FACInotFancy_cscript.js
 └── assets/
+    └── index.html
 ```
 
-`npm run build` 只生成上述三个独立 JS 文件。每个文件内嵌完整浏览器 HTML、Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会生成 main.js、cad_viewer.js、index.html 或 package.json；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建不复制或覆盖工程数据。
+`npm run build` 只生成上述三个独立 JS 文件。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 src/assets/index.html，构建时复制到 dist/assets/index.html，运行直接读取该文件；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建只复制 index.html 和 README.md，不复制或覆盖工程数据。
 
 macOS：
 ```sh
 osascript -l JavaScript dist/FACInotFancy_osascript.js
 ```
-Automator「运行 JavaScript」：粘贴 FACInotFancy_automator.js 全部内容，输入一个 assets 目录或 XLSX，运行期间保持动作活动；脚本内嵌全部代码，不需要另一个脚本文件。
+Automator「运行 JavaScript」：粘贴 FACInotFancy_automator.js 全部内容，输入一个 assets 目录或 XLSX，运行期间保持动作活动；脚本内嵌全部 JS 代码，所选 assets 目录须包含 index.html。
 
 Windows：
 ```cmd
-cscript //nologo //E:JScript dist\FACInotFancy_wscript.js
+cscript //nologo //E:JScript dist\FACInotFancy_cscript.js
 ```
-也可使用 wscript.exe 双击运行。Windows 使用系统自带 Windows PowerShell/.NET TcpListener 作为纯 loopback TCP 字节传输适配器（嵌入脚本中；不分发 .ps1、不调用 Node、不需要安装第三方运行时）；所有 HTTP 路由、ZIP、XML、整数计算、JSON、CSV、数据访问由 WSH JavaScript 执行。macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程。若 Windows 企业策略禁用 PowerShell 或 COM，该宿主不能运行。
+Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证实际 System32 / SysWOW64 cscript（存在时）。也可使用 wscript.exe 双击运行。Windows 使用系统自带 Windows PowerShell/.NET TcpListener 作为纯 loopback TCP 字节传输适配器（嵌入脚本中；不分发 .ps1、不调用 Node、不需要安装第三方运行时）；所有 HTTP 路由、ZIP、XML、整数计算、JSON、CSV、数据访问由 WSH JavaScript 执行。macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程。若 Windows 企业策略禁用 PowerShell 或 COM，该宿主不能运行。
 
 均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--check、--sync-notes。默认只监听 127.0.0.1:8888，使用相邻 assets。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。初次从旧根目录迁移实际数据需要手工移动至 src/assets 或发布 assets。
 
@@ -52,9 +53,9 @@ cscript //nologo //E:JScript dist\FACInotFancy_wscript.js
 
 - src/hosts: node.ts, jxa.ts, wsh.ts
 - src/ports: 文件、XML、HTTP 数据接口
-- src/adapters: Node、Cocoa、ActiveX 文件及网络适配器；browser/ 为浏览器渲染适配器
+- src/adapters: Node、Cocoa、ActiveX 文件及网络适配器（仅各宿主特有的代码）
 - src/core: 有界 ZIP/DEFLATE、精确十进制整数、XLSX、HTTP 路由、CAD 数据、频谱、场景及备注
-- src/shared: 共享几何、类型
+- src/shared: 共享几何、类型及浏览器渲染代码
 
 所有宿主使用同一个 TypeScript 几何核心；不用浮点近似代替原先 BigInt 的精确比例四舍六入五成双。ZIP 支持普通单磁盘 ZIP 的 stored/DEFLATE，校验 CRC32 和长度，拒绝加密、ZIP64 和超出大小限制的成员。浏览器仍负责 WebGL 绘制（WSH 本身没有 WebGL）。
 
@@ -191,8 +192,8 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 | `src/core/xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
 | `src/core/cad_service.ts`（校验由 XLSX 解析和共享几何模块负责） | CAD 数据组织与几何校验 |
 | `src/core/cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
-| `src/adapters/browser/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
-| `src/shared/cad_geometry.ts`、`src/adapters/browser/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
+| `src/shared/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
+| `src/shared/cad_geometry.ts`、`src/shared/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
 | `src/core/scene_store.ts` | 场景 JSON 校验及原子增量保存 |
 
 运行 Typescript 测试并生成报告：
