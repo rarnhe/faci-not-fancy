@@ -37,7 +37,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
   first[1].note=MANUAL;writeFileSync(notePath,serializeNotes(first));pair(assets,'Z_MACHINE',EARLIER);
   run('--sync-notes');const second=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(second.map(r=>[r.folder,r.timestamp,r.note]),[['A_MACHINE',DATE,''],['Z_MACHINE',EARLIER,''],['Z_MACHINE',DATE,MANUAL]]);
   const before=readFileSync(notePath);run('--sync-notes');assert.deepEqual(readFileSync(notePath),before);
-  const child=spawn(executable,[...args,'--no-browser','--port','0'],{env:nativeEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
+  const child=spawn(executable,[...args,...(mode==='automator'?[assets]:['--no-browser','--port','0'])],{env:nativeEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
   let output='';child.stdout.on('data',b=>output+=String(b));child.stderr.on('data',b=>output+=String(b));
   try{
    const deadline=Date.now()+30000;let url:string|undefined;
@@ -48,7 +48,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    assert.equal(manifest.workbook,'drawing.xlsx');assert.equal(manifest.layers.length,2);
    const resources=await buildBrowserResources(),reference=createCoreApplication(assets,createNodeFilePort(),createDomXmlPort(),resources).state.getManifest();
    assert.deepEqual(manifest,reference,'native ZIP/XML/geometry must equal Node manifest');
-   const image=await get(manifest.layers[0].objects[0].image_url);assert.equal(image.headers.get('content-type'),'image/gif');assert.deepEqual(Buffer.from(await image.arrayBuffer()),loopingGif);
+   const image=await get(manifest.layers[0].objects[0].image_url!);assert.equal(image.headers.get('content-type'),'image/gif');assert.deepEqual(Buffer.from(await image.arrayBuffer()),loopingGif);
    assert.equal(await (await get('/viewer/index.html')).text(),resources.html);
    assert.equal(await (await get('/viewer/cad_viewer.js')).text(),resources.script);
    const cat=await (await get('/viewer/cad-svg-catalog/0/2')).json();assert.equal(cat.time_descriptions[DATE],MANUAL);assert.ok(cat.pairs[DATE].X);

@@ -5,9 +5,9 @@ export function createActiveXXmlPort():XmlPort{
   const attrs:XmlAttr[]=[],children:XmlNode[]=[],values:{[key:string]:string}={};
   const a=n.attributes;
   for(let i=0;i<a.length;i++){const v=a.item(i),name=String(v.nodeName),value=String(v.nodeValue);attrs.push({localName:String(v.baseName||name),value});values['$'+name]=value;}
-  const nodes=n.childNodes;
-  for(let i=0;i<nodes.length;i++){const c=nodes.item(i);if(Number(c.nodeType)===1)children.push(convert(c));}
-  return {nodeType:1,localName:String(n.baseName||n.nodeName),textContent:String(n.text),childNodes:children,attributes:attrs,
+  const nodes=n.childNodes;let text='';
+  for(let i=0;i<nodes.length;i++){const c=nodes.item(i),kind=Number(c.nodeType);if(kind===1){const v=convert(c);children.push(v);text+=v.textContent||'';}else if(kind===3||kind===4)text+=String(c.nodeValue);}
+  return {nodeType:1,localName:String(n.baseName||n.nodeName),textContent:text,childNodes:children,attributes:attrs,
    getAttribute(name){const v=values['$'+name];return v===undefined?null:v;},hasAttribute(name){return values['$'+name]!==undefined;}};
  }
  return {parse(s){

@@ -7,6 +7,7 @@ export function decodeHeader(raw:Bytes){
  const headers:{[key:string]:string}={};
  for(let i=0;i<lines.length;i++){const line=lines[i];if(!line)continue;const p=line.indexOf(':');if(p<1)throw Error('Invalid header');const name=line.slice(0,p).toLowerCase(),value=line.slice(p+1).trim();if(!/^[a-z0-9-]+$/.test(name)||headers[name]!==undefined)throw Error('Invalid or duplicate header');headers[name]=value;}
  if(headers['transfer-encoding'])throw Error('Transfer-Encoding unsupported');
+ if(headers['content-length']!==undefined&&!/^\d+$/.test(headers['content-length']))throw Error('Invalid body length');
  const len=headers['content-length']===undefined?0:Number(headers['content-length']);
  if(!Number.isSafeInteger(len)||len<0||len>BODY_LIMIT)throw Error('Invalid body length');
  return {method:m[1],url:m[2],headers,length:len};

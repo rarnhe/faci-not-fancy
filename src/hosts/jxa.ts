@@ -26,7 +26,7 @@ export function run(argv:string[]=[]):string{return runHost(argv,context());}
 export function automator(input:any[]=[],parameters?:unknown):any{
  // A Finder Quick Action supplies one directory or XLSX. A direct
  // osascript invocation (used by CI) can supply ordinary CLI flags.
- if(parameters===undefined&&(!input.length||typeof input[0]==='string'&&input[0].indexOf('--')===0))return run(input);
+ if(!input.length||String(input[0]).indexOf('--')===0)return run(input.map(v=>String(v)));
  if(input.length!==1)throw Error('Select exactly one assets folder or XLSX');
  const host=context(),path=host.absolute(String(input[0]));
  const root=/\.xlsx$/i.test(path)?path.slice(0,path.lastIndexOf('/')):path;

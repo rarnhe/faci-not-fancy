@@ -1,3 +1,4 @@
+import {utf8Text} from '../core/binary.ts';
 import type {FilePort,EntryKind,FileEntry} from '../ports/file-port.ts';
 declare const ActiveXObject:any;
 declare const Enumerator:any;
@@ -11,14 +12,13 @@ export function createActiveXFilePort():FilePort{
   if(fso.FolderExists(p))return (Number(fso.GetFolder(p).Attributes)&1024)?'symlink':'directory';
   return 'missing';
  };
- const readText=(p:string):string=>{
-  if(stat(p)!=='file'||Number(fso.GetFile(p).Size)>16*1024*1024)throw Error('Invalid text file: '+p);
-  const s=new ActiveXObject('ADODB.Stream');
-  s.Type=2;s.Charset='utf-8';s.Open();
-  try{s.LoadFromFile(p);return String(s.ReadText(-1));}finally{s.Close();}
+ const readBytes=(p:string,max:number)=>{
+  if(stat(p)!=='file'||Number(fso.GetFile(p).Size)>max)throw Error('Invalid or oversized file: '+p);
+  const s=new ActiveXObject('ADODB.Stream');s.Type=1;s.Open();
+  try{s.LoadFromFile(p);if(Number(s.Size)>max)throw Error('File size limit');return Number(s.Size)===0?[]:new VBArray(s.Read(-1)).toArray() as number[];}finally{s.Close();}
  };
- return {join,stat,readText,
- readBytes(p,max){if(stat(p)!=='file'||Number(fso.GetFile(p).Size)>max)throw Error('Invalid or oversized file: '+p);const s=new ActiveXObject('ADODB.Stream');s.Type=1;s.Open();try{s.LoadFromFile(p);if(Number(s.Size)>max)throw Error('File size limit');return Number(s.Size)===0?[]:new VBArray(s.Read(-1)).toArray();}finally{s.Close();}},
+ const readText=(p:string):string=>utf8Text(readBytes(p,16*1024*1024));
+ return {join,stat,readText,readBytes,
  signature(p){const f=fso.GetFile(p);return String(f.Size)+':'+String(f.DateLastModified)+':'+String(f.DateCreated);},
  newId(){return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.floor(Math.random()*16);return (c==='x'?r:(r&3)|8).toString(16);});},
  listEntries(path){
@@ -40,7 +40,11 @@ export function createActiveXFilePort():FilePort{
    try{
     // ADO writes its own UTF-8 BOM.
     s.WriteText(content.charCodeAt(0)===0xfeff?content.slice(1):content);
-    s.SaveToFile(tmp,1);
+    if(content.charCodeAt(0)===0xfeff)s.SaveToFile(tmp,1);
+    else{
+     s.Position=0;s.Type=1;s.Position=3;
+     const binary=new ActiveXObject('ADODB.Stream');binary.Type=1;binary.Open();try{s.CopyTo(binary);binary.SaveToFile(tmp,1);}finally{binary.Close();}
+    }
    }finally{s.Close();}
    const current=stat(path)==='missing'?null:readText(path);
    if(current!==expected)throw Error('File changed during update: '+path);
