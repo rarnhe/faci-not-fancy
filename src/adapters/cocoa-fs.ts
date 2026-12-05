@@ -1,3 +1,4 @@
+import {unbase64} from '../core/binary.ts';
 import type {FilePort,EntryKind,FileEntry} from '../ports/file-port.ts';
 declare const ObjC:any;
 declare const $:any;
@@ -23,7 +24,11 @@ export function createCocoaFilePort():FilePort{
   if(!value)throw Error('Invalid UTF-8: '+path);
   return unwrap(value);
  };
- return {join,stat,readText,listEntries(path){
+ return {join,stat,readText,
+ readBytes(path,max){if(stat(path)!=='file')throw Error('Not a regular file: '+path);const attrs=ObjC.unwrap(manager.attributesOfItemAtPathError(ns(path),null));if(Number(ObjC.unwrap(attrs.NSFileSize))>max)throw Error('File size limit: '+path);const data=$.NSData.dataWithContentsOfFile(ns(path));if(!data||Number(data.length)>max)throw Error('File read/size failure: '+path);return unbase64(unwrap(data.base64EncodedStringWithOptions(0)));},
+ signature(path){const attrs=ObjC.unwrap(manager.attributesOfItemAtPathError(ns(path),null));if(!attrs)throw Error('Missing file: '+path);return ['NSFileSize','NSFileModificationDate','NSFileSystemFileNumber'].map(k=>String(ObjC.unwrap(attrs[k]))).join(':');},
+ newId(){return unwrap($.NSUUID.UUID.UUIDString).toLowerCase();},
+ listEntries(path){
   const names=ObjC.unwrap(manager.contentsOfDirectoryAtPathError(ns(path),null));
   if(!Array.isArray(names))throw Error('Cannot enumerate: '+path);
   const out:FileEntry[]=[];

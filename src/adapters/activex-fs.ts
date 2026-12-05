@@ -1,6 +1,7 @@
 import type {FilePort,EntryKind,FileEntry} from '../ports/file-port.ts';
 declare const ActiveXObject:any;
 declare const Enumerator:any;
+declare const VBArray:any;
 /** WSH uses FSO and ADO, not Node, typed arrays or Web APIs. */
 export function createActiveXFilePort():FilePort{
  const fso=new ActiveXObject('Scripting.FileSystemObject');
@@ -16,7 +17,11 @@ export function createActiveXFilePort():FilePort{
   s.Type=2;s.Charset='utf-8';s.Open();
   try{s.LoadFromFile(p);return String(s.ReadText(-1));}finally{s.Close();}
  };
- return {join,stat,readText,listEntries(path){
+ return {join,stat,readText,
+ readBytes(p,max){if(stat(p)!=='file'||Number(fso.GetFile(p).Size)>max)throw Error('Invalid or oversized file: '+p);const s=new ActiveXObject('ADODB.Stream');s.Type=1;s.Open();try{s.LoadFromFile(p);if(Number(s.Size)>max)throw Error('File size limit');return Number(s.Size)===0?[]:new VBArray(s.Read(-1)).toArray();}finally{s.Close();}},
+ signature(p){const f=fso.GetFile(p);return String(f.Size)+':'+String(f.DateLastModified)+':'+String(f.DateCreated);},
+ newId(){return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.floor(Math.random()*16);return (c==='x'?r:(r&3)|8).toString(16);});},
+ listEntries(path){
   const dir=fso.GetFolder(path),out:FileEntry[]=[];
   const append=(collection:any)=>{
    const e=new Enumerator(collection);
