@@ -1,0 +1,91 @@
+import {build} from 'esbuild';
+import ts from 'typescript';
+import babel from '@babel/core';
+import type {PluginObj} from '@babel/core';
+import {parse} from 'acorn';
+import {mkdir,copyFile,readFile,writeFile,rm,chmod} from 'node:fs/promises';
+import {join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import type {BrowserResources} from './src/ports/http-port.ts';
+const ROOT=fileURLToPath(new URL('.',import.meta.url)),DIST=join(ROOT,'dist');
+let browser:Promise<BrowserResources>|undefined;
+export function buildBrowserResources(){
+ return browser??=(async()=>{
+  const output=await build({absWorkingDir:ROOT,entryPoints:['src/shared/cad_viewer.ts'],write:false,bundle:true,format:'esm',platform:'browser',target:'es2022',minify:true,legalComments:'inline'});
+  return {htmlPath:join(ROOT,'src/assets/index.html'),script:output.outputFiles[0].text};
+ })();
+}
+/** Reference: Create.library-ms Babel IE6 target and reserved-word plugins.
+ * esbuild links modules; Babel transforms the entire host bundle, including
+ * generated helpers and the legacy compatibility layer, before payloads.
+ */
+export function lowerClassicJScript(source:string):{code:string;regexes:[string,string][]}{
+ const regexes:[string,string][]=[];
+ const legacyRegex=():PluginObj=>({visitor:{RegExpLiteral:{exit(path){
+  const {pattern,flags}=path.node;
+  if(/[^gim]/.test(flags)||/\(\?<|\\[pP]\{/.test(pattern))throw Error('Unsupported classic JScript regular expression: '+pattern);
+  regexes.push([pattern,flags]);
+  // Do not leave regex literals for the legacy lexer (e.g. slash inside
+  // character classes). The constructor sees the original pattern bytes.
+  path.replaceWith(babel.types.newExpression(babel.types.identifier('RegExp'),[babel.types.stringLiteral(pattern),babel.types.stringLiteral(flags)]));
+ }}}});
+ const result=babel.transformSync(source,{
+  babelrc:false,configFile:false,sourceType:'script',comments:false,compact:false,
+  presets:[['@babel/preset-env',{targets:{ie:'6'},modules:false,loose:true,useBuiltIns:false}]],
+  plugins:[legacyRegex,'@babel/plugin-transform-property-literals','@babel/plugin-transform-member-expression-literals','@babel/plugin-transform-reserved-words'],
+  generatorOpts:{jsescOption:{minimal:false}}
+ });
+ if(!result?.code)throw Error('Babel classic JScript output missing');
+ // Convert any remaining non-ASCII characters (only literals after Babel
+ // emits escaped identifiers/strings); no dependence on Windows ANSI CP.
+ const code=result.code.replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+ return {code,regexes};
+}
+export function validateClassicJScript(code:string){
+ if(/[^\x00-\x7f]/.test(code))throw Error('Classic JScript must be ASCII');
+ const ast=parse(code,{ecmaVersion:3,sourceType:'script',allowReserved:false});
+ const visit=(value:unknown)=>{
+  if(!value||typeof value!=='object')return;
+  if(Array.isArray(value)){value.forEach(visit);return;}
+  const n=value as Record<string,unknown>;
+  if(n.type==='Literal'&&n.regex)throw Error('Unconverted JScript regex literal');
+  for(const key of Object.keys(n))visit(n[key]);
+ };
+ visit(ast);
+}
+function embedBase64(name:string,value:string){
+ const encoded=Buffer.from(value,'utf8').toString('base64'),chunks:string[]=[];
+ for(let i=0;i<encoded.length;i+=4096)chunks.push(JSON.stringify(encoded.slice(i,i+4096)));
+ return 'var '+name+'=[\n'+chunks.join(',\n')+'\n].join("");\n';
+}
+export async function buildRelease(){
+ const resources=await buildBrowserResources();
+ await mkdir(DIST,{recursive:true});
+ const common={absWorkingDir:ROOT,bundle:true,platform:'neutral' as const,format:'iife' as const,mainFields:['module','main'],legalComments:'inline' as const};
+ for(const mode of ['osascript','automator']){
+  const path=join(DIST,'FACInotFancy_'+mode+'.js');
+  await build({...common,entryPoints:['src/hosts/jxa.ts'],outfile:path,target:'es2020',globalName:'FaciJxa',
+   define:{__FACI_BROWSER__:JSON.stringify(resources.script)},
+   footer:{js:mode==='osascript'?'function run(argv) { return FaciJxa.run(argv); }':'function run(input, parameters) { return FaciJxa.automator(input, parameters); }'}});
+  if(process.platform!=='win32')await chmod(path,0o755);
+ }
+ const legacy=await readFile(join(ROOT,'src/adapters/wsh-legacy.js'),'utf8');
+ const linked=await build({...common,entryPoints:['src/hosts/wsh.ts'],write:false,target:'es5',charset:'ascii',
+  define:{__FACI_BROWSER__:'faciBrowserBase64'},plugins:[{name:'legacy-jscript',setup(api){
+   api.onLoad({filter:/\.ts$/},async(args)=>({contents:ts.transpileModule(await readFile(args.path,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES5,module:ts.ModuleKind.ESNext}}).outputText,loader:'js'}));
+  }}]});
+ const lowered=lowerClassicJScript(legacy+'\n'+linked.outputFiles[0].text);
+ // Eagerly construct every host regular expression before entering the
+ // application. --check consequently verifies even rarely used patterns.
+ const patterns=JSON.stringify(lowered.regexes).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+ const probe='(function(){var p='+patterns+';for(var i=0;i<p.length;i++)new RegExp(p[i][0],p[i][1]);})();\n';
+ const cscript='/* Classic JScript / ASCII, ES3 checked */\n'+probe+embedBase64('faciBrowserBase64',resources.script)+lowered.code+'\n';
+ validateClassicJScript(cscript);
+ await writeFile(join(DIST,'FACInotFancy_cscript.js'),cscript.replace(/\r?\n/g,'\r\n'),'ascii');
+ // Clean only obsolete known build outputs, never user assets.
+ for(const file of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js'])await rm(join(DIST,file),{force:true});
+ await mkdir(join(DIST,'assets'),{recursive:true});
+ await copyFile(join(ROOT,'src/assets/README.md'),join(DIST,'assets/README.md'));
+ await copyFile(join(ROOT,'src/assets/index.html'),join(DIST,'assets/index.html'));
+}
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await buildRelease();
