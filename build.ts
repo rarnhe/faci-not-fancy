@@ -1,4 +1,6 @@
 import {build} from 'esbuild';
+import ts from 'typescript';
+import {readFile} from 'node:fs/promises';
 import {mkdir,copyFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -11,8 +13,21 @@ export async function buildViewer(){
  await copyFile(join(ROOT,'src/viewer/index.html'),join(DIST,'index.html'));
 }
 
+export async function buildNativeHosts(){
+ // JXA exports run(argv) through an IIFE; classic cscript JScript is
+ // older than ES5, so lower TS syntax first and avoid modern builtins.
+ await build({absWorkingDir:ROOT,entryPoints:['src/hosts/jxa.ts'],outfile:'dist/faci.osascript.js',bundle:true,platform:'neutral',format:'iife',globalName:'FaciJxa',target:'es2020',footer:{js:'function run(argv) { return FaciJxa.run(argv); }'}});
+ await build({absWorkingDir:ROOT,entryPoints:['src/hosts/wsh.ts'],outfile:'dist/faci.cscript.js',bundle:true,platform:'neutral',format:'iife',target:'es5',charset:'ascii',plugins:[{
+  name:'legacy-jscript-typescript',
+  setup(api){api.onLoad({filter:/\.ts$/},async(args)=>{
+   const source=await readFile(args.path,'utf8');
+   return {contents:ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES5,module:ts.ModuleKind.ESNext}}).outputText,loader:'js'};
+  });}
+ }]});
+}
 export async function buildRelease(){
  await buildViewer();
+ await buildNativeHosts();
  // Bundle all runtime packages. CJS dependencies such as yauzl still use
  // Node's built-in require(); createRequire makes that available in ESM.
  await build({

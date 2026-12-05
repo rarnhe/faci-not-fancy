@@ -16,3 +16,7 @@ created only when the first scene is saved; reading the scene list does
 not create it. These JSON files are local user data and are git-ignored.
 
 Original XLSX is never served by HTTP. No GLB or Service Worker is required.
+
+The matching workbook-name CSV has three columns: 文本框,时间,备注.
+New valid paired SVG measurements add empty note rows; existing notes are never
+replaced by discovery. Keep the 14-digit timestamp as text when editing in Excel.

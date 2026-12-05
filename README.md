@@ -31,6 +31,8 @@ dist/
 ├── main.js           # 服务端及所有运行时 npm 依赖
 ├── cad_viewer.js     # 浏览器及 Three.js / GIF 依赖
 ├── index.html
+├── faci.osascript.js # JXA 宿主入口
+├── faci.cscript.js   # 经典 WSH 宿主入口
 ├── package.json      # 仅 ESM 模块声明
 └── assets/           # 独立的数据目录
 ```
@@ -39,17 +41,41 @@ dist/
 
 **数据迁移：** 已有的根目录 assets 中本地忽略文件不会随 Git 移动，请将其手动迁移至 src/assets。发布版本默认读取 dist/assets；按需自行复制工程数据。构建只更新程序与 assets/README.md，不复制、清空或覆盖用户数据。
 
+### 多宿主架构
+
+参考 AnydocVisionExportMarkdown 的 ports / adapters / core / hosts 分层：
+
+- `src/hosts/node.ts`：开发入口；`node-release.ts`：发布服务。
+- `src/hosts/jxa.ts`、`wsh.ts`：原生脚本入口，分别编译为 JXA IIFE 和经典 JScript ES5/ASCII 脚本。
+- `src/adapters/node-fs.ts`、`cocoa-fs.ts`、`activex-fs.ts`：Node FS、Foundation、FSO/ADODB.Stream 实现统一文件端口。
+- `src/core/notes.ts`、`workspace.ts`：宿主无关的 CSV 增量合并、排序及工作簿选择。
+
+运行（发布目录保留 main.js、前端文件和 assets）：
+
+```sh
+osascript -l JavaScript dist/faci.osascript.js
+```
+
+```cmd
+cscript //nologo //E:JScript dist\faci.cscript.js
+```
+
+两个原生入口都支持 `--assets <目录>`、`--node <node可执行文件路径>`、`--check`（仅原生工作簿选择，不启动 Node）、`--sync-notes`（Node 只解析 XLSX/发现有效配对，CSV 合并和写入由当前原生适配器完成）。默认运行完整浏览器应用时仍需 Node 24 作为 HTTP、ZIP/XML 和精确几何计算后端，不是纯 JXA/WSH HTTP 服务。cscript 不支持 BigInt、现代模块和 WebGL；不能直接执行服务端或前端 bundle。原生 CSV 同步建议在服务停止、Excel 关闭 CSV 时执行。WSH 的 FSO 替换不能保证原子性，因此使用备份及失败恢复，避免直接覆盖唯一有效文件。
+
 ### 数据目录与输入约束
 
 ```text
 src/assets/
 ├── luoD.xlsx              # 两个 Sheet 各有一张内嵌图片，直接作为左侧背景
 ├── luoD.json              # 可选：同名场景文件，首次保存时自动创建
+├── luoD.csv               # 自动增量登记有效测试数据和手工备注
 ├── PSD_base.svg           # 右侧 PSD 参考底图
 └── 1-3-Octave_base.svg    # 右侧倍频程参考底图
 ```
 
 请将旧的 `OneThreeOctave_base.svg` **在本地改名为 `1-3-Octave_base.svg`**。实际 XLSX 与 SVG 尚未提交到仓库，自动化测试使用临时样本。
+
+**备注 CSV：** XLSX 唯一时，使用同名 CSV（例如 luoD.xlsx → luoD.csv）。UTF-8 BOM，三列 `文本框,时间,备注`，文本框使用可见文字（即机台目录），时间为 14 位字符串。仅当同一测点、时间、方向存在唯一 PSD 与 1-3-Octave SVG 配对时登记；X/Y/Z 和同机台多个测点共享一条记录。启动、网页状态轮询（最多每 5 秒全量扫描一次）以及右键检索发现新配对时增量补空备注，按文本框、时间升序排列；不删除历史、不覆盖已有备注、不反复改写无变化文件。CSV 可独立编辑，重新打开时间菜单显示最新备注。非法/重复键或文件锁定时保留原 CSV，不用旧椭圆替换文字填充备注；矩形的 z 高度指令仍保留。Excel 编辑时将时间列设为文本，避免科学计数法。
 
 **严格输入约束：**
 
@@ -158,14 +184,14 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 
 ## 开发与双轨验证
 
-源代码和开发数据统一位于 `src/`，根目录保留 `main.ts`、`build.ts`、配置文件与 `tests/`。发布产物位于 `dist/`，HTTP 路由 `/viewer/` 不变。
+源代码和开发数据统一位于 `src/`，根目录保留 `build.ts`、配置文件与 `tests/`。发布产物位于 `dist/`，HTTP 路由 `/viewer/` 不变。
 
 主要模块：
 
 | 文件 | 职责 |
 | --- | --- |
-| `main.ts`、`build.ts` | 开发入口、前后端完整打包 |
-| `src/server/application.ts`、`src/server/release.ts` | HTTP / 工作簿 / 场景 API 及独立发布入口 |
+| `src/hosts/node.ts`、`build.ts` | 开发入口、前后端完整打包 |
+| `src/server/application.ts`、`src/hosts/node-release.ts` | HTTP / 工作簿 / 场景 API 及独立发布入口 |
 | `src/server/xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
 | `src/server/cad_service.ts`（校验由 XLSX 解析和共享几何模块负责） | CAD 数据组织与几何校验 |
 | `src/server/cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
@@ -179,7 +205,7 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 npm test
 ```
 
-与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04/Node.js 24 和 Windows/Node.js 24 运行，并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用 Node 启动 main.js，验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
+与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04、Windows 和 macOS / Node.js 24 运行，并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用 Node 启动 main.js，验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
 
 **真实 XLSX 内嵌图片与图元的相对位置，以及右侧两张 SVG 的叠加效果仍需要 Windows 浏览器视觉验证**，CI 无法代替实际资源检查。
 
