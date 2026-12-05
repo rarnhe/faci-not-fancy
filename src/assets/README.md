@@ -1,3 +1,7 @@
+Development uses src/assets; standalone dist/main.js uses dist/assets.
+Copy your workbook, SVG/CSV folders and scene JSON explicitly when switching
+between them. Builds create the release directory but do not copy user data.
+
 Place an optional XLSX workbook with exactly 2 sheets here.
 Each sheet must contain exactly 1 embedded picture. Multiple XLSX
 files are an error; temporary Excel ~$ files are ignored.

@@ -162,3 +162,9 @@ assets/*.xlsx
 assets/*.json
 assets/**/*.svg
 assets/**/*.csv
+
+# Local development assets (never commit actual engineering data)
+/src/assets/**
+!/src/assets/README.md
+# Keep legacy root assets ignored during manual migration
+/assets/**

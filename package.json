@@ -10,7 +10,9 @@
     "start": "node main.ts",
     "build": "node build.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/run_tests.ts"
+    "test": "node tests/run_tests.ts",
+    "dev": "node main.ts",
+    "start:dist": "node dist/main.js"
   },
   "dependencies": {
     "@xmldom/xmldom": "^0.8.11",
