@@ -3,28 +3,63 @@ import {parseHttpRequest,wireResponse} from '../core/http-wire.ts';
 import {json} from '../core/application.ts';
 import type {HttpHandler} from '../ports/http-port.ts';
 declare const ActiveXObject:any;
+declare const WScript:any;
 /**
- * WSH has no built-in listening socket COM object. The inbox Windows
- * PowerShell/.NET transport only frames loopback TCP bytes over stdio;
- * every route, ZIP/XML, coordinate, scene and note operation remains JS.
- * No .ps1, executable, Node process or external runtime is distributed.
+ * Silent Windows transport: hidden PowerShell listens on two loopback
+ * ports. A private authenticated control endpoint exchanges raw HTTP
+ * bytes with WSH via WinHTTP; business logic remains in this JS host.
+ * No Exec, inherited stdio, external script or installed runtime.
  */
-const transport="\n$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n$listener=New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Loopback),__PORT__\n$parent=$null\ntry { $pp=(Get-CimInstance Win32_Process -Filter (\"ProcessId=\"+$PID)).ParentProcessId; $parent=[System.Diagnostics.Process]::GetProcessById($pp) } catch {}\ntry {\n $listener.Start(32)\n [Console]::WriteLine('READY '+$listener.LocalEndpoint.Port)\n while ($true) {\n  while (!$listener.Pending()) {\n   if ($parent -and $parent.HasExited) { return }\n   Start-Sleep -Milliseconds 50\n  }\n  $client=$listener.AcceptTcpClient()\n  try {\n   $client.ReceiveTimeout=5000\n   $client.SendTimeout=5000\n   $stream=$client.GetStream()\n   $raw=New-Object System.IO.MemoryStream\n   $state=0\n   while ($state -lt 4) {\n    $b=$stream.ReadByte()\n    if ($b -lt 0) { throw 'Client closed' }\n    $raw.WriteByte([byte]$b)\n    if ($raw.Length -gt 65536) { throw 'Headers too large' }\n    if (($state -eq 0 -or $state -eq 2) -and $b -eq 13) { $state++ }\n    elseif (($state -eq 1 -or $state -eq 3) -and $b -eq 10) { $state++ }\n    elseif ($b -eq 13) { $state=1 } else { $state=0 }\n   }\n   $head=[System.Text.Encoding]::ASCII.GetString($raw.ToArray())\n   $m=[regex]::Match($head,'(?im)^Content-Length:\\s*(\\d+)\\s*\\r?$')\n   $remaining=0L\n   if ($m.Success) { $remaining=[long]$m.Groups[1].Value }\n   if ($remaining -gt 2097152 -or $remaining -lt 0) { throw 'Body too large' }\n   $buf=New-Object byte[] 65536\n   while ($remaining -gt 0) {\n    $n=$stream.Read($buf,0,[int][Math]::Min($remaining,$buf.Length))\n    if ($n -le 0) { throw 'Incomplete body' }\n    $raw.Write($buf,0,$n)\n    $remaining-=$n\n   }\n   [Console]::WriteLine([Convert]::ToBase64String($raw.ToArray()))\n   $response=[Console]::ReadLine()\n   if ($null -eq $response) { return }\n   $data=[Convert]::FromBase64String($response)\n   $stream.Write($data,0,$data.Length)\n   $stream.Flush()\n  } catch {\n   try { $msg=[Text.Encoding]::ASCII.GetBytes(\"HTTP/1.1 400 Bad Request\"+[char]13+[char]10+\"Content-Length: 0\"+[char]13+[char]10+\"Connection: close\"+[char]13+[char]10+[char]13+[char]10); $client.GetStream().Write($msg,0,$msg.Length) } catch {}\n  } finally { if ($raw) {$raw.Dispose()}; $client.Close() }\n }\n} finally { $listener.Stop() }\n";
+const transport="$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n$dir=__RENDEZVOUS__\n$public=$null\n$control=$null\n$pending=$null\n$parent=$null\n$published=$false\n$token=[Guid]::NewGuid().ToString('N')+[Guid]::NewGuid().ToString('N')\n$ascii=[Text.Encoding]::ASCII\n$utf8=New-Object Text.UTF8Encoding($false)\n$crlf=[string][char]13+[char]10\n$last=[DateTime]::UtcNow\n$dispatched=$false\nfunction Send-Control($stream,[int]$status,[string]$body) {\n $data=$ascii.GetBytes($body)\n $header=$ascii.GetBytes(\"HTTP/1.1 $status Response\"+$crlf+\"Content-Type: text/plain; charset=us-ascii\"+$crlf+\"Content-Length: \"+$data.Length+$crlf+\"Connection: close\"+$crlf+\"Cache-Control: no-store\"+$crlf+$crlf)\n $stream.Write($header,0,$header.Length)\n if($data.Length){$stream.Write($data,0,$data.Length)}\n $stream.Flush()\n}\nfunction Read-Request($stream,[long]$limit,[string]$requiredToken) {\n $raw=New-Object IO.MemoryStream\n try {\n  $state=0\n  while($state -lt 4){\n   $b=$stream.ReadByte()\n   if($b -lt 0){throw 'Client closed'}\n   $raw.WriteByte([byte]$b)\n   if($raw.Length -gt 65536){throw 'Headers too large'}\n   if(($state -eq 0 -or $state -eq 2) -and $b -eq 13){$state++}\n   elseif(($state -eq 1 -or $state -eq 3) -and $b -eq 10){$state++}\n   elseif($b -eq 13){$state=1}else{$state=0}\n  }\n  $head=$ascii.GetString($raw.ToArray())\n  if($requiredToken){\n   $auth=[regex]::Matches($head,'(?im)^X-FACI-Token:[ \\t]*([a-f0-9]+)[ \\t]*\\r?$')\n   if($auth.Count -ne 1 -or $auth[0].Groups[1].Value -cne $requiredToken){throw 'Unauthorized control request'}\n  }\n  if($head -match '(?im)^Transfer-Encoding:'){throw 'Transfer-Encoding unsupported'}\n  $lengths=[regex]::Matches($head,'(?im)^Content-Length:[ \\t]*(\\d+)[ \\t]*\\r?$')\n  if($lengths.Count -gt 1){throw 'Duplicate Content-Length'}\n  $remaining=0L\n  if($lengths.Count){$remaining=[long]$lengths[0].Groups[1].Value}\n  if($remaining -gt $limit -or $remaining -lt 0){throw 'Body too large'}\n  $bodyStart=$raw.Length\n  $buf=New-Object byte[] 65536\n  while($remaining -gt 0){\n   $n=$stream.Read($buf,0,[int][Math]::Min($remaining,$buf.Length))\n   if($n -le 0){throw 'Incomplete body'}\n   $raw.Write($buf,0,$n)\n   $remaining-=$n\n  }\n  return @{Head=$head;Raw=$raw.ToArray();BodyStart=[int]$bodyStart}\n }finally{$raw.Dispose()}\n}\ntry{\n # Track an actual WSH parent, with a heartbeat lease as fallback.\n try {\n  $pp=(Get-CimInstance Win32_Process -Filter (\"ProcessId=\"+$PID)).ParentProcessId\n  $candidate=[Diagnostics.Process]::GetProcessById($pp)\n  if($candidate.ProcessName -match '^(cscript|wscript)$'){$parent=$candidate}\n }catch{}\n $public=New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback),__PORT__\n $control=New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback),0\n $public.Start(32)\n $control.Start(8)\n $ready=@{port=$public.LocalEndpoint.Port;control=$control.LocalEndpoint.Port;token=$token;pid=$PID}|ConvertTo-Json -Compress\n [IO.File]::WriteAllText((Join-Path $dir 'ready.tmp'),$ready,$utf8)\n [IO.File]::Move((Join-Path $dir 'ready.tmp'),(Join-Path $dir 'ready.json'))\n $published=$true\n $last=[DateTime]::UtcNow\n $stop=$false\n while(!$stop){\n  if($parent -and $parent.HasExited){break}\n  $lease=30\n  if($dispatched){$lease=300}\n  if(([DateTime]::UtcNow-$last).TotalSeconds -gt $lease){break}\n  if($control.Pending()){\n   $conn=$control.AcceptTcpClient()\n   try{\n    $conn.ReceiveTimeout=5000\n    $conn.SendTimeout=10000\n    $stream=$conn.GetStream()\n    $req=Read-Request $stream 190000000 $token\n    $line=$req.Head.Split([char]13)[0]\n    if($line -match '^POST /next HTTP/1\\.[01]$'){\n     $last=[DateTime]::UtcNow\n     if($pending -and !$dispatched){\n      $dispatched=$true\n      Send-Control $stream 200 ([Convert]::ToBase64String($pendingRaw))\n     }else{Send-Control $stream 204 ''}\n    }elseif($line -match '^POST /reply HTTP/1\\.[01]$' -and $pending -and $dispatched){\n     $last=[DateTime]::UtcNow\n     try{\n      $body=$ascii.GetString($req.Raw,$req.BodyStart,$req.Raw.Length-$req.BodyStart)\n      $data=[Convert]::FromBase64String($body)\n      $clientStream=$pending.GetStream()\n      $clientStream.Write($data,0,$data.Length)\n      $clientStream.Flush()\n     }catch{}finally{$pending.Close();$pending=$null;$pendingRaw=$null;$dispatched=$false}\n     Send-Control $stream 200 ''\n    }elseif($line -match '^POST /stop HTTP/1\\.[01]$'){\n     Send-Control $stream 200 ''\n     $stop=$true\n    }else{Send-Control $stream 409 ''}\n   }catch{try{Send-Control ($conn.GetStream()) 403 ''}catch{}}\n   finally{$conn.Close()}\n  }\n  if(!$stop -and !$pending -and $public.Pending()){\n   $client=$public.AcceptTcpClient()\n   try{\n    $client.ReceiveTimeout=5000\n    $client.SendTimeout=10000\n    $req=Read-Request ($client.GetStream()) 2097152 ''\n    $pendingRaw=$req.Raw\n    $pending=$client\n    $dispatched=$false\n   }catch{try{Send-Control ($client.GetStream()) 400 ''}catch{};$client.Close()}\n  }\n  Start-Sleep -Milliseconds 15\n }\n}catch{\n if(!$published){try{[IO.File]::WriteAllText((Join-Path $dir 'error.txt'),$_.Exception.Message,$utf8)}catch{}}\n}finally{\n if($pending){$pending.Close()}\n if($public){$public.Stop()}\n if($control){$control.Stop()}\n if($published){try{[IO.Directory]::Delete($dir,$true)}catch{}}\n}\n";
 function encodedCommand(s:string){const data=bytes(s.length*2);for(let i=0;i<s.length;i++){const c=s.charCodeAt(i);data[i*2]=c&255;data[i*2+1]=c>>>8;}return base64(data);}
 export function serveActiveXHttp(port:number,handler:HttpHandler,ready:(port:number)=>void){
- const shell=new ActiveXObject('WScript.Shell');
- const ps=String(shell.ExpandEnvironmentStrings('%SystemRoot%'))+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
- const command='"'+ps+'" -NoLogo -NoProfile -NonInteractive -EncodedCommand '+encodedCommand(transport.replace('__PORT__',String(port)));
- const child=shell.Exec(command);
+ const shell=new ActiveXObject('WScript.Shell'),fso=new ActiveXObject('Scripting.FileSystemObject');
+ const temp=String(fso.GetSpecialFolder(2).Path);
+ let dir='';
+ for(let i=0;i<20;i++){
+  const candidate=String(fso.BuildPath(temp,'faci-http-'+fso.GetTempName()));
+  try{fso.CreateFolder(candidate);dir=candidate;break;}catch(e){}
+ }
+ if(!dir)throw Error('Cannot create Windows transport rendezvous');
+ const readText=(path:string)=>{const s=new ActiveXObject('ADODB.Stream');s.Type=2;s.Charset='utf-8';s.Open();try{s.LoadFromFile(path);return String(s.ReadText(-1));}finally{s.Close();}};
+ const readyPath=String(fso.BuildPath(dir,'ready.json')),errorPath=String(fso.BuildPath(dir,'error.txt'));
+ let control=0,token='';
+ const request=(path:string,body:string)=>{
+  const http=new ActiveXObject('WinHttp.WinHttpRequest.5.1');
+  http.SetProxy(1); // direct, never a corporate/system proxy
+  http.SetTimeouts(2000,2000,15000,15000);
+  http.SetAutoLogonPolicy(2); // never send Windows credentials
+  http.Open('POST','http://127.0.0.1:'+control+path,false);
+  http.SetRequestHeader('X-FACI-Token',token);
+  http.SetRequestHeader('Content-Type','text/plain; charset=us-ascii');
+  http.Send(body);
+  return {status:Number(http.Status),body:String(http.ResponseText)};
+ };
  try{
-  const hello=String(child.StdOut.ReadLine()),m=/^READY (\d+)$/.exec(hello);
-  if(!m)throw Error('Windows loopback transport failed: '+hello+' '+String(child.StdErr.ReadAll()));
-  ready(Number(m[1]));
-  while(!child.StdOut.AtEndOfStream){
-   const line=String(child.StdOut.ReadLine());if(!line)continue;
-   let res;try{const req=parseHttpRequest(unbase64(line));if(!req)throw Error('Empty HTTP request');res=handler(req);}catch(e){res=json({error:String(e)},400);}
-   child.StdIn.WriteLine(base64(wireResponse(res)));
+  const ps=String(shell.ExpandEnvironmentStrings('%SystemRoot%'))+'\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+  const script=transport.replace('__PORT__',String(port)).replace('__RENDEZVOUS__',()=>"'"+dir.replace(/'/g,"''")+"'");
+  const command='"'+ps+'" -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand '+encodedCommand(script);
+  shell.Run(command,0,false);
+  const deadline=Date.now()+30000;
+  while(!fso.FileExists(readyPath)){
+   if(fso.FileExists(errorPath))throw Error('Windows loopback transport failed: '+readText(errorPath));
+   if(Date.now()>=deadline)throw Error('Windows loopback transport startup timed out');
+   WScript.Sleep(50);
   }
-  if(Number(child.ExitCode)!==0)throw Error('Windows transport terminated: '+String(child.StdErr.ReadAll()));
- }finally{try{child.StdIn.Close();}catch(e){}if(Number(child.Status)===0)child.Terminate();}
+  const info=JSON.parse(readText(readyPath));
+  if(!Number.isSafeInteger(info.port)||info.port<1||info.port>65535||!Number.isSafeInteger(info.control)||info.control<1||info.control>65535||!(/^[a-f0-9]{64}$/.test(info.token)))throw Error('Invalid Windows transport handshake');
+  control=info.control;token=info.token;
+  ready(info.port);
+  for(;;){
+   const next=request('/next','');
+   if(next.status===204){WScript.Sleep(80);continue;}
+   if(next.status!==200)throw Error('Windows transport poll failed: '+next.status);
+   let res;try{const req=parseHttpRequest(unbase64(next.body));if(!req)throw Error('Empty HTTP request');res=handler(req);}catch(e){res=json({error:String(e)},400);}
+   const reply=request('/reply',base64(wireResponse(res)));
+   if(reply.status!==200)throw Error('Windows transport reply failed: '+reply.status);
+  }
+ }finally{
+  if(control&&token)try{request('/stop','');}catch(e){}
+  try{if(fso.FolderExists(dir))fso.DeleteFolder(dir,true);}catch(e){}
+ }
 }
