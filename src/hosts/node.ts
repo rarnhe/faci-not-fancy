@@ -6,6 +6,7 @@ import {createNodeHttpServer,openNodeBrowser,serveNodeHttp} from '../adapters/no
 import {createCoreApplication} from '../core/application.ts';
 import {buildBrowserResources} from '../../build.ts';
 import {runHost} from '../core/host.ts';
+import {StartupDiagnostics} from '../shared/performance.ts';
 
 const ROOT=fileURLToPath(new URL('../../',import.meta.url)),ASSETS=join(ROOT,'assets');
 export async function createApplication(root=ASSETS){
@@ -13,12 +14,14 @@ export async function createApplication(root=ASSETS){
  return {state:app.state,server:createNodeHttpServer(app.handle)};
 }
 async function start(){
- const resources=await buildBrowserResources(),fs=createNodeFilePort();
- const out=runHost(process.argv.slice(2),{
+ const args=process.argv.slice(2),enabled=args.indexOf('--profile')>=0||process.env.FACI_PROFILE==='1';
+ const diagnostics=new StartupDiagnostics('Node',enabled,console.log);
+ const resources=await diagnostics.measureAsync('browser.bundle',buildBrowserResources),fs=createNodeFilePort();
+ const out=runHost(args,{
   fs,xml:createDomXmlPort(),resources,defaultAssets:ASSETS,absolute:resolve,
   environment(n){return process.env[n]||'';},
   log:console.log,open:openNodeBrowser,
-  serve:serveNodeHttp
+  serve:serveNodeHttp,diagnostics
  });
  if(process.argv.includes('--check')||process.argv.includes('--sync-notes'))console.log(out);
 }
