@@ -16,9 +16,11 @@ try{
  const args:string[]=[];for(let i=0;i<WScript.Arguments.length;i++)args.push(String(WScript.Arguments.Item(i)));
  const consoleHost=/cscript\.exe$/i.test(String(WScript.FullName));
  const log=(s:string)=>{if(consoleHost)WScript.StdOut.WriteLine(s);};
+ const diagnostics=new StartupDiagnostics(consoleHost?'cscript':'wscript',args.indexOf('--profile')>=0||String(env.Item('FACI_PROFILE')||'')==='1',log);
+ const resources=createLazyBrowserResources({script:__FACI_BROWSER__,html:__FACI_HTML__,psd:__FACI_PSD__,octave:__FACI_OCTAVE__},unbase64,utf8Text,(name,work)=>diagnostics.measureDeferred(name,work));
  const assets=String(fso.GetParentFolderName(WScript.ScriptFullName));
  const output=runHost(args,{
-  fs,xml:createActiveXXmlPort(),resources:{script:utf8Text(unbase64(__FACI_BROWSER__)),embedded:{html:unbase64(__FACI_HTML__),psd:__FACI_PSD__?unbase64(__FACI_PSD__):null,octave:__FACI_OCTAVE__?unbase64(__FACI_OCTAVE__):null}},defaultAssets:assets,
+  fs,xml:createActiveXXmlPort(),resources,defaultAssets:assets,
   absolute(p){return String(fso.GetAbsolutePathName(p));},
   environment(n){return String(env.Item(n)||'');},
   serve:serveActiveXHttp,log,diagnostics,
