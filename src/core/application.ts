@@ -7,6 +7,7 @@ import {utf8,utf8Text,type Bytes} from '../shared/binary.ts';
 import type {FilePort} from '../ports/file-port.ts';
 import type {XmlPort} from '../ports/xml-port.ts';
 import type {HttpRequest,HttpResponse,BrowserResources} from '../ports/http-port.ts';
+import type {StartupDiagnostics} from '../shared/performance.ts';
 
 function response(status:number,type:string,body:Bytes,extra:{[key:string]:string}={}):HttpResponse{
  return {status,headers:{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin',...extra},body};
@@ -21,8 +22,10 @@ function asset(fs:FilePort,root:string,parts:string[]){
  return p;
 }
 function queryValue(query:string,key:string){for(const pair of query.split('&')){const i=pair.indexOf('=');if(i>=0&&decodeURIComponent(pair.slice(0,i))===key)return decodeURIComponent(pair.slice(i+1).replace(/\+/g,' '));}return '';}
-export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resources:BrowserResources,lifecycle?:PageLifecycle){
- const state=new CadState(root,fs,xml,resources.embedded);state.refresh(true);refreshNotesSafely(state);let lastNotesScan=Date.now();
+export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resources:BrowserResources,lifecycle?:PageLifecycle,diagnostics?:StartupDiagnostics){
+ const state=new CadState(root,fs,xml,resources.embedded,diagnostics);state.refresh(true);
+ if(diagnostics)diagnostics.measure('notes.sync',()=>refreshNotesSafely(state));else refreshNotesSafely(state);
+ let lastNotesScan=Date.now();
  const refresh=()=>{state.refresh();if(!state.warning&&Date.now()-lastNotesScan>=5000){lastNotesScan=Date.now();refreshNotesSafely(state);}};
  const handle=(req:HttpRequest):HttpResponse=>{
   try{
@@ -41,11 +44,18 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    }
    if(p==='/')return response(302,'text/plain',utf8(''),{Location:'/viewer/index.html'});
    if(p==='/viewer/index.html'){
-    if(resources.embedded)return response(200,'text/html; charset=utf-8',resources.embedded.html);
+    if(resources.embedded){
+     const embedded=resources.embedded,available=embedded.htmlAvailable===undefined?(embedded.html!==null&&embedded.html!==undefined):embedded.htmlAvailable;
+     const data=embedded.loadHtml?embedded.loadHtml():embedded.html;
+     return !available||data===null||data===undefined?json({error:'embedded HTML unavailable'},404):response(200,'text/html; charset=utf-8',data);
+    }
     const path=resources.htmlPath||fs.join(root,'index.html');
     return response(200,'text/html; charset=utf-8',fs.readBytes(path,2*1024*1024));
    }
-   if(p==='/viewer/cad_viewer.js')return text(resources.script,'text/javascript; charset=utf-8');
+   if(p==='/viewer/cad_viewer.js'){
+    const script=resources.loadScript?resources.loadScript():resources.script;
+    return script===undefined?json({error:'browser script unavailable'},404):text(script,'text/javascript; charset=utf-8');
+   }
    if(p==='/viewer/cad-layout.json'||p==='/viewer/workbook-status.json'){refresh();return json(p==='/viewer/cad-layout.json'?state.getManifest():{content_revision:state.revision,reload_warning:state.warning});}
    const img=p.match(/^\/viewer\/cad-image\/(\d+)\/(\d+)$/);
    if(img){const v=state.image(Number(img[1]),Number(img[2]));return response(200,v.type,v.bytes);}
@@ -64,8 +74,10 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
     const parts=p.slice('/viewer/assets/'.length).split('/').map(decodeURIComponent);
     const svgHeaders={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"};
     if(resources.embedded&&parts.length===1&&(parts[0].toLowerCase()==='psd_base.svg'||parts[0].toLowerCase()==='1-3-octave_base.svg')){
-     const data=parts[0].toLowerCase()==='psd_base.svg'?resources.embedded.psd:resources.embedded.octave;
-     return data===null?json({error:'reference unavailable at build time'},404):response(200,'image/svg+xml',data,svgHeaders);
+     const embedded=resources.embedded,isPsd=parts[0].toLowerCase()==='psd_base.svg';
+     const available=isPsd?(embedded.psdAvailable===undefined?(embedded.psd!==null&&embedded.psd!==undefined):embedded.psdAvailable):(embedded.octaveAvailable===undefined?(embedded.octave!==null&&embedded.octave!==undefined):embedded.octaveAvailable);
+     const data=isPsd?(embedded.loadPsd?embedded.loadPsd():embedded.psd):(embedded.loadOctave?embedded.loadOctave():embedded.octave);
+     return !available||data===null||data===undefined?json({error:'reference unavailable at build time'},404):response(200,'image/svg+xml',data,svgHeaders);
     }
     const f=asset(fs,root,parts),svg=extname(f).toLowerCase()==='.svg';
     return response(200,svg?'image/svg+xml':'text/csv; charset=utf-8',fs.readBytes(f,128*1024*1024),svg?svgHeaders:{});
