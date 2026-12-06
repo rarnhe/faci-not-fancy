@@ -27,6 +27,9 @@ test('only two self-contained JS files are built; rebuild preserves real assets'
   assert.equal(existsSync(join(ROOT,'src','adapters','browser')),false);
   const classic=readFileSync(join(out,'FACInotFancy_cscript.js'),'ascii');validateClassicJScript(classic);
   assert.match(classic,/var faciBrowserBase64=/);
+  assert.match(classic,/resource\\.browser_js\\.decode/);
+  assert.match(classic,/resource\\.html\\.decode/);
+  assert.match(classic,/loadScript/);
   for(const file of OUTPUTS){const path=join(out,file);assert.ok(statSync(path).size>100000,file);const code=readFileSync(path,'utf8');assert.ok(code.includes('/viewer/cad-layout.json'));assert.ok(code.includes('/viewer/cad_viewer.js'));assert.ok(!code.includes('--discover-notes'));}
  }finally{rmSync(root,{recursive:true,force:true});rmSync(source,{recursive:true,force:true});}
 });
