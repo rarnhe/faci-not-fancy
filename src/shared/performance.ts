@@ -1,0 +1,31 @@
+export class StartupDiagnostics {
+ private enabled:boolean;
+ private readonly startedAt:number;
+ private readonly entries:{name:string;elapsed:number}[]=[];
+ private reported=false;
+ constructor(readonly host:string,enabled:boolean,private readonly write:(line:string)=>void){
+  this.enabled=enabled;this.startedAt=Date.now();
+ }
+ enable(){this.enabled=true;}
+ measure<T>(name:string,work:()=>T):T{
+  if(!this.enabled||this.reported)return work();
+  const started=Date.now();
+  try{return work();}finally{this.entries.push({name,elapsed:Date.now()-started});}
+ }
+ async measureAsync<T>(name:string,work:()=>Promise<T>):Promise<T>{
+  if(!this.enabled||this.reported)return work();
+  const started=Date.now();
+  try{return await work();}finally{this.entries.push({name,elapsed:Date.now()-started});}
+ }
+ measureDeferred<T>(name:string,work:()=>T):T{
+  if(!this.enabled)return work();
+  const started=Date.now();
+  try{return work();}finally{this.write('[FACI PERF] '+this.host+' '+name+': '+(Date.now()-started)+' ms (deferred)');}
+ }
+ report(){
+  if(!this.enabled||this.reported)return;
+  this.reported=true;
+  this.write('[FACI PERF] '+this.host+' startup.total: '+(Date.now()-this.startedAt)+' ms');
+  for(const entry of this.entries)this.write('[FACI PERF] '+this.host+' '+entry.name+': '+entry.elapsed+' ms');
+ }
+}
