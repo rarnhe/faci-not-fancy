@@ -72,29 +72,3 @@ export function createCocoaXmlPort():XmlPort{
   return convert(root,prepared.injected);
  }};
 }
-  }
-  let text='';
-  const count=Number(n.childCount);
-  for(let i=0;i<count;i++){
-   const c=n.childAtIndex(i),kind=Number(c.kind);
-   if(kind===ELEMENT){const v=convert(c);children.push(v);text+=v.textContent||'';}
-   else if(kind===TEXT)text+=string(c.stringValue); // includes CDATA
-  }
-  const value=string(n.stringValue);
-  return {nodeType:1,localName:string(n.localName)||string(n.name),textContent:value!==''?value:text,childNodes:children,attributes:attrs,
-   getAttribute(name){const value=values['$'+name];return value===undefined?null:value;},
-   hasAttribute(name){return values['$'+name]!==undefined;}};
- }
- return {parse(s){
-  // Same conservative pre-parse DTD policy as Node and Windows.
-  if(/<!DOCTYPE|<!ENTITY/i.test(s))throw Error('DTD prohibited');
-  const error=Ref();
-  const doc=$.NSXMLDocument.alloc.initWithXMLStringOptionsError(s,OPTIONS,error);
-  const issue=error[0];
-  if(!doc||doc.isNil()||(issue&&!issue.isNil()))throw Error('XML parse failed'+(issue&&!issue.isNil()?': '+string(issue.localizedDescription):''));
-  const root=doc.rootElement;
-  if(!root||root.isNil()||Number(root.kind)!==ELEMENT)throw Error('XML root missing');
-  // Return a detached JS tree, not an ObjC object retained by application state.
-  return convert(root);
- }};
-}
