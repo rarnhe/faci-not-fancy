@@ -35,6 +35,7 @@ export function createCocoaXmlPort():XmlPort{
    hasAttribute(name){return values['$'+name]!==undefined;}};
  }
  return {parse(s){
+  if(!/\\S/.test(s))throw Error('XML input is empty');
   // Same conservative pre-parse DTD policy as Node and Windows.
   if(/<!DOCTYPE|<!ENTITY/i.test(s))throw Error('DTD prohibited');
   const error=Ref();
