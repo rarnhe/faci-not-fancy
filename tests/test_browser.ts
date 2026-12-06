@@ -134,11 +134,13 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
    page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
    await page.waitForFunction(async()=>{
-    const {layers}=await import('/viewer/cad_viewer.js');
+    const modulePath='/viewer/cad_viewer.js';
+    const {layers}=await import(modulePath);
     return layers.length===2&&layers.every((layer:any)=>layer.hoverable.some((m:any)=>m.userData.cadObject.shape_kind==='ellipse'));
    });
    const points=await page.evaluate(async()=>{
-    const {layers}=await import('/viewer/cad_viewer.js');
+    const modulePath='/viewer/cad_viewer.js';
+    const {layers}=await import(modulePath);
     return layers.map((layer:any)=>{
      const mesh=layer.hoverable.find((m:any)=>m.userData.cadObject.shape_kind==='ellipse');
      layer.scene.updateMatrixWorld(true);layer.camera.updateMatrixWorld(true);
