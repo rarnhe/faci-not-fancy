@@ -1,10 +1,12 @@
 export class StartupDiagnostics {
+ readonly host:string;
  private enabled:boolean;
  private readonly startedAt:number;
+ private readonly write:(line:string)=>void;
  private readonly entries:{name:string;elapsed:number}[]=[];
  private reported=false;
- constructor(readonly host:string,enabled:boolean,private readonly write:(line:string)=>void){
-  this.enabled=enabled;this.startedAt=Date.now();
+ constructor(host:string,enabled:boolean,write:(line:string)=>void){
+  this.host=host;this.enabled=enabled;this.write=write;this.startedAt=Date.now();
  }
  enable(){this.enabled=true;}
  measure<T>(name:string,work:()=>T):T{
