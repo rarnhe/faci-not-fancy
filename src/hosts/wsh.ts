@@ -2,6 +2,8 @@ import {createActiveXFilePort} from '../adapters/activex-fs.ts';
 import {createActiveXXmlPort} from '../adapters/activex-xml.ts';
 import {serveActiveXHttp} from '../adapters/activex-http.ts';
 import {unbase64,utf8Text} from '../shared/binary.ts';
+import {createLazyBrowserResources} from '../shared/lazy-resources.ts';
+import {StartupDiagnostics} from '../shared/performance.ts';
 import {runHost} from '../core/host.ts';
 declare const WScript:any;
 declare const ActiveXObject:any;
@@ -19,7 +21,7 @@ try{
   fs,xml:createActiveXXmlPort(),resources:{script:utf8Text(unbase64(__FACI_BROWSER__)),embedded:{html:unbase64(__FACI_HTML__),psd:__FACI_PSD__?unbase64(__FACI_PSD__):null,octave:__FACI_OCTAVE__?unbase64(__FACI_OCTAVE__):null}},defaultAssets:assets,
   absolute(p){return String(fso.GetAbsolutePathName(p));},
   environment(n){return String(env.Item(n)||'');},
-  serve:serveActiveXHttp,log,
+  serve:serveActiveXHttp,log,diagnostics,
   open(url){shell.Run('rundll32.exe url.dll,FileProtocolHandler '+url,1,false);}
  });
  if(consoleHost)log(output);else if(args.indexOf('--check')>=0||args.indexOf('--sync-notes')>=0)WScript.Echo(output);
