@@ -51,3 +51,16 @@ test('wire protocol handles split UTF-8 POST and rejects ambiguous request frami
  assert.throws(()=>parseHttpRequest(utf8('GET / HTTP/1.1\r\nHost: localhost\r\nHost: other\r\n\r\n')));
  const res=Buffer.from(wireResponse(json({note:'中文'})));assert.ok(res.toString().includes('Content-Length: '+Buffer.byteLength('{"note":"中文"}')));
 });
+
+test('DEFLATE range decoding and plain-array input match native reference',()=>{
+ for(const input of [Buffer.alloc(0),Buffer.alloc(70000,65),randomBytes(70000),Buffer.from('abc中文'.repeat(20000))]){
+  for(const options of [{level:0},{strategy:constants.Z_FIXED},{level:9}]){
+   const packed=deflateRawSync(input,options),wrapped=Buffer.concat([Buffer.from([1,2,3]),packed,Buffer.from([4,5])]);
+   for(const data of [wrapped,Array.from(wrapped)]){
+    assert.deepEqual(Buffer.from(inflateRaw(data,input.length,3,packed.length)),input);
+    assert.throws(()=>inflateRaw(data,input.length,3,0));
+    assert.throws(()=>inflateRaw(data,input.length,3,data.length));
+   }
+  }
+ }
+});
