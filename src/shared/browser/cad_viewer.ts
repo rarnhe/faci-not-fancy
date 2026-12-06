@@ -23,6 +23,11 @@ const EMU_TO_PX = 1 / 9525;
 export const layers = []; // read-only binding for browser integration tests
 const pointerStart = new WeakMap();
 let workbookName = '';
+function updateWorkbookTitle(name) {
+  workbookName=name||'';
+  document.title=workbookName.replace(/\.xlsx$/i,'');
+}
+document.title='';
 let syncing = false;
 let hasGeometry = false;
 let sceneBounds = {minX:0,maxX:500,minY:0,maxY:400};
@@ -1794,8 +1799,7 @@ async function applyWorkbookUpdate(data) {
   }
 
   workbookGeneration=data.generation??workbookGeneration;
-  workbookName=data.workbook||workbookName;
-  document.title=workbookName.replace(/\\.xlsx$/i,'')||'Fab / Subfab CAD';
+  updateWorkbookTitle(data.workbook);
   showWorkbookWarning(data.reload_warning);
   for(const key of ['psd','octave']) {
     const info=data.reference_svgs?.[key];
@@ -1843,8 +1847,7 @@ async function initialize() {
     const data=await response.json();
     workbookGeneration=data.generation??0;
     showWorkbookWarning(data.reload_warning);
-    workbookName=data.workbook || '';
-    document.title=workbookName.replace(/\.xlsx$/i,'') || 'Fab / Subfab CAD';
+    updateWorkbookTitle(data.workbook);
 
     // XLSX image anchors supply the origin, size and displayed aspect.
     // Decoded pixels are texture data only; never use them to rescale geometry.
