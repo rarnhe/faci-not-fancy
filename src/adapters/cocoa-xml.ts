@@ -72,7 +72,6 @@ export function createCocoaXmlPort():XmlPort{
   return convert(root,prepared.injected);
  }};
 }
-+name]=value;
   }
   let text='';
   const count=Number(n.childCount);
