@@ -24,7 +24,7 @@ export function createLazyBrowserResources(
  const psdAvailable=encoded.psd.length>0,octaveAvailable=encoded.octave.length>0;
  const loadPsd=memoized<Bytes|null>('resource.psd_svg.decode',()=>psdAvailable?decodeBase64(encoded.psd):null,measure);
  const loadOctave=memoized<Bytes|null>('resource.octave_svg.decode',()=>octaveAvailable?decodeBase64(encoded.octave):null,measure);
- return {loadScript,embedded:{
+ return {script:'',loadScript,embedded:{
   htmlAvailable:encoded.html.length>0,psdAvailable,octaveAvailable,
   loadHtml,loadPsd,loadOctave
  }};
