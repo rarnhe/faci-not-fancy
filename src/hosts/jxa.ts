@@ -2,6 +2,8 @@ import {createCocoaFilePort} from '../adapters/cocoa-fs.ts';
 import {createCocoaXmlPort} from '../adapters/cocoa-xml.ts';
 import {serveCocoaHttp} from '../adapters/cocoa-http.ts';
 import {unbase64,utf8Text} from '../shared/binary.ts';
+import {createLazyBrowserResources} from '../shared/lazy-resources.ts';
+import {StartupDiagnostics} from '../shared/performance.ts';
 import {runHost} from '../core/host.ts';
 declare const ObjC:any;
 declare const $:any;
@@ -10,7 +12,7 @@ declare const __FACI_HTML__:string;
 declare const __FACI_PSD__:string;
 declare const __FACI_OCTAVE__:string;
 function unwrap(v:any):string{return typeof v==='string'?v:String(ObjC.unwrap(v));}
-function context(){
+function context(diagnostics:StartupDiagnostics){
  ObjC.import('Foundation');
  const manager=$.NSFileManager.defaultManager,info=$.NSProcessInfo.processInfo;
  const absolute=(p:string)=>unwrap($.NSString.stringWithString(p.charAt(0)==='/'?p:unwrap(manager.currentDirectoryPath)+'/'+p).stringByStandardizingPath);
@@ -20,10 +22,14 @@ function context(){
  if(!script)throw Error('Cannot locate FACInotFancy_osascript.js; invoke it as a script file');
  const dir=script.slice(0,script.lastIndexOf('/'))||'/';
  const env=ObjC.unwrap(info.environment),fs=createCocoaFilePort();
- return {fs,xml:createCocoaXmlPort(),resources:{script:utf8Text(unbase64(__FACI_BROWSER__)),embedded:{html:unbase64(__FACI_HTML__),psd:__FACI_PSD__?unbase64(__FACI_PSD__):null,octave:__FACI_OCTAVE__?unbase64(__FACI_OCTAVE__):null}},defaultAssets:dir,absolute,
+ const resources=createLazyBrowserResources({script:__FACI_BROWSER__,html:__FACI_HTML__,psd:__FACI_PSD__,octave:__FACI_OCTAVE__},unbase64,utf8Text,(name,work)=>diagnostics.measureDeferred(name,work));
+ return {fs,xml:createCocoaXmlPort(),resources,defaultAssets:dir,absolute,
   environment(name:string){const v=env[name];return v?unwrap(v):'';},
-  serve:serveCocoaHttp,log(message:string){console.log(message);},
+  serve:serveCocoaHttp,diagnostics,log(message:string){console.log(message);},
   open(url:string){const task=$.NSTask.alloc.init;task.launchPath='/usr/bin/open';task.arguments=[url];task.launch;}
  };
 }
-export function run(argv:string[]=[]):string{return runHost(argv,context());}
+export function run(argv:string[]=[]):string{
+ const diagnostics=new StartupDiagnostics('JXA',argv.indexOf('--profile')>=0,message=>console.log(message));
+ return runHost(argv,context(diagnostics));
+}
