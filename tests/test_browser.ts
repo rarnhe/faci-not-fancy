@@ -163,9 +163,16 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
    });
    await fab.evaluate(el=>{
     (window as any).__menuVisibilityChanges=0;
-    new MutationObserver(records=>{
-     (window as any).__menuVisibilityChanges+=records.length;
-    }).observe(el,{attributes:true,attributeFilter:['hidden']});
+    const descriptor=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'hidden');
+    if(!descriptor?.get||!descriptor.set)throw new Error('HTMLElement.hidden accessor unavailable');
+    Object.defineProperty(el,'hidden',{
+     configurable:true,
+     get:()=>descriptor.get!.call(el),
+     set:value=>{
+      if(value===false)(window as any).__menuVisibilityChanges++;
+      descriptor.set!.call(el,value);
+     },
+    });
    });
    try{
     await rightClick(0);await fab.waitFor({state:'visible'});await emptyStarted;
