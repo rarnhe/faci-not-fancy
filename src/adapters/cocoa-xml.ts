@@ -23,16 +23,16 @@ function preserveWhitespace(source:string){
   for(let j=i+1;j<source.length;j++){
    const ch=source.charAt(j);
    if(quote){if(ch===quote)quote='';}
-   else if(ch==='\\"'||ch==="'")quote=ch;
+   else if(ch==='"'||ch==="'")quote=ch;
    else if(ch==='>'){start=i;end=j;break;}
   }
   break;
  }
  if(start<0||end<0)return {source,injected:false};
  const tag=source.slice(start,end+1);
- if(/\\bxml:space\\s*=/i.test(tag))return {source,injected:false};
+ if(/\bxml:space\s*=/i.test(tag))return {source,injected:false};
  const insertion=source.charAt(end-1)==='/'?end-1:end;
- return {source:source.slice(0,insertion)+' xml:space=\\"preserve\\"'+source.slice(insertion),injected:true};
+ return {source:source.slice(0,insertion)+' xml:space="preserve"'+source.slice(insertion),injected:true};
 }
 export function createCocoaXmlPort():XmlPort{
  ObjC.import('Foundation');
@@ -44,7 +44,7 @@ export function createCocoaXmlPort():XmlPort{
   for(let i=0;i<attributes.length;i++){
    const a=attributes[i],name=string(a.name),value=string(a.stringValue);
    if(injectedRoot&&name==='xml:space')continue;
-   attrs.push({localName:string(a.localName)||name,value});values['
+   attrs.push({localName:string(a.localName)||name,value});values['$'+name]=value;
   }
   let text='';
   const count=Number(n.childCount);
