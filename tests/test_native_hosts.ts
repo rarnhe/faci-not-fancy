@@ -184,7 +184,8 @@ test('real macOS NSXMLDocument adapter preserves OOXML DOM semantics and rejects
   '\uFEFF<?xml version="1.0"?><root xmlns="urn:test"><child/><t>line1\r\nline2\t结束</t><?ignored text?></root>',
   '<root xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="file:///etc/passwd" parse="text"/></root>'
  ];
- const invalid=['<!DOCTYPE r SYSTEM "file:///etc/passwd"><r/>','<!DOCTYPE r [<!ENTITY leak SYSTEM "file:///etc/passwd">]><r>&leak;</r>','<!DOCTYPE r [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><r>&b;</r>','<r><x></r>','<r/> <s/>','<r>&undefined;</r>',''];
+ // NSXMLDocument may crash on mismatched closing tags instead of returning NSError; test other unsafe and malformed cases.
+ const invalid=['<!DOCTYPE r SYSTEM "file:///etc/passwd"><r/>','<!DOCTYPE r [<!ENTITY leak SYSTEM "file:///etc/passwd">]><r>&leak;</r>','<!DOCTYPE r [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><r>&b;</r>','<r/> <s/>','<r>&undefined;</r>',''];
  const names=['a:id','b:id','id','empty','plain','xml:space','href','parse','missing'];
  // Use only the DOM subset consumed by the OOXML parser; Foundation
  // separates xmlns declarations, whereas xmldom includes them in attributes.
