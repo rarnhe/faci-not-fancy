@@ -12,11 +12,13 @@ import {createDomXmlPort} from '../src/adapters/dom-xml.ts';
 import {runHost} from '../src/core/host.ts';
 import {prepare} from './notes_fixture.ts';
 
-test('startup diagnostics report stable phase names and deferred resource costs',()=>{
+test('startup diagnostics report stable phase names and deferred resource costs',async()=>{
  const lines:string[]=[],diagnostics=new StartupDiagnostics('Node',true,line=>lines.push(line));
+ assert.equal(await diagnostics.measureAsync('browser.bundle',async()=>23),23);
  assert.equal(diagnostics.measure('workspace.select',()=>17),17);
  diagnostics.report();
  assert.ok(lines.some(line=>line.includes('startup.total:')));
+ assert.ok(lines.some(line=>line.includes('browser.bundle:')));
  assert.ok(lines.some(line=>line.includes('workspace.select:')));
  diagnostics.measureDeferred('resource.html.decode',()=>23);
  assert.ok(lines.some(line=>line.includes('resource.html.decode:')&&line.includes('(deferred)')));
