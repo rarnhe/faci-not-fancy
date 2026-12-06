@@ -31,7 +31,8 @@ function preserveWhitespace(source:string){
  if(start<0||end<0)return {source,injected:false};
  const tag=source.slice(start,end+1);
  if(/\\bxml:space\\s*=/i.test(tag))return {source,injected:false};
- return {source:source.slice(0,end)+(source.charAt(end-1)==='/'?' ':' ')+'xml:space=\\"preserve\\"'+source.slice(end),injected:true};
+ const insertion=source.charAt(end-1)==='/'?end-1:end;
+ return {source:source.slice(0,insertion)+' xml:space=\\"preserve\\"'+source.slice(insertion),injected:true};
 }
 export function createCocoaXmlPort():XmlPort{
  ObjC.import('Foundation');
