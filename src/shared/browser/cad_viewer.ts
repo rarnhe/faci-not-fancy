@@ -504,10 +504,15 @@ function createContextMenu(layer) {
 
 function keepMenuInStage(layer) {
   const menu=layer.menu.element;
-  menu.style.left=Math.max(4,Math.min(parseFloat(menu.style.left)||4,
-    Math.max(4,layer.stage.clientWidth-menu.offsetWidth-4)))+'px';
-  menu.style.top=Math.max(4,Math.min(parseFloat(menu.style.top)||4,
-    Math.max(4,layer.stage.clientHeight-menu.offsetHeight-4)))+'px';
+  const left=parseFloat(menu.style.left)||4;
+  const top=parseFloat(menu.style.top)||4;
+  const nextLeft=Math.max(4,Math.min(left,
+    Math.max(4,layer.stage.clientWidth-menu.offsetWidth-4)));
+  const nextTop=Math.max(4,Math.min(top,
+    Math.max(4,layer.stage.clientHeight-menu.offsetHeight-4)));
+  // Preserve the initial position unless the expanded menu would overflow.
+  if(nextLeft!==left) menu.style.left=nextLeft+'px';
+  if(nextTop!==top) menu.style.top=nextTop+'px';
 }
 
 function closeContextMenus() {
@@ -644,11 +649,9 @@ async function openContextMenu(layer,clientX,clientY,selectedObject) {
   menu.style.top=((clientY-bounds.top)/pageZoom)+'px';
   menu.replaceChildren();
   menu.title='';
+  // Show the final-size menu immediately. The asynchronous lookup only
+  // changes its contents; it never opens or repositions the empty surface.
   menu.hidden=false;
-  const placeholder=document.createElement('div');
-  placeholder.textContent='查找 SVG 日期…';
-  placeholder.style.padding='7px 10px';
-  menu.append(placeholder);
   keepMenuInStage(layer);
   try {
     const index=layer.objects.indexOf(selectedObject);
@@ -660,11 +663,10 @@ async function openContextMenu(layer,clientX,clientY,selectedObject) {
     }
     const catalog=await response.json();
     if(layer.menu.requestId!==id) return;
-    menu.replaceChildren();
     if(!catalog.dates?.length) {
       const empty=document.createElement('div');
+      empty.className='cad-menu-status';
       empty.textContent='无可用测试结果';
-      empty.style.padding='7px 10px';
       menu.append(empty);
     } else {
       for(const date of catalog.dates) {
@@ -690,11 +692,17 @@ async function openContextMenu(layer,clientX,clientY,selectedObject) {
         menu.append(button);
       }
     }
+    // Multiple dates can grow the menu. Clamp only if that growth would
+    // actually cross the stage edge; otherwise retain the original position.
     keepMenuInStage(layer);
   } catch(error) {
     if(layer.menu.requestId!==id) return;
     console.error('SVG catalog lookup failed:',error);
-    placeholder.textContent='SVG 日期查询失败：'+error.message;
+    const failure=document.createElement('div');
+    failure.className='cad-menu-status';
+    failure.textContent='SVG 日期查询失败：'+error.message;
+    menu.replaceChildren(failure);
+    keepMenuInStage(layer);
   }
 }
 

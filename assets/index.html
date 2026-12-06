@@ -85,7 +85,10 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#fff}
 .cad-menu-arrow{font:inherit;line-height:inherit}
 .cad-context-menu,.cad-submenu{font-family:inherit;font-size:13px;line-height:18px;
   --cad-menu-row-height:28px;--cad-menu-row-gap:2px}
-.cad-context-menu{display:flex;flex-direction:column;gap:var(--cad-menu-row-gap)}
+.cad-context-menu{display:flex;flex-direction:column;gap:var(--cad-menu-row-gap);
+  min-width:min(148px,calc(100% - 8px));min-height:34px}
+.cad-menu-status{display:flex;align-items:center;min-height:28px;padding:0 8px;
+  overflow-wrap:anywhere}
 .cad-context-menu button,.cad-submenu button{font:inherit;height:var(--cad-menu-row-height);
   min-height:var(--cad-menu-row-height);flex:none;line-height:18px}
 .cad-submenu{position:absolute;z-index:11;left:0;top:0;padding:2px;width:32px;overflow:auto;
