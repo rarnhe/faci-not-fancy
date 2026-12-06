@@ -12,7 +12,7 @@ export function basename(path:string){return path.split(/[\\/]/).pop()||'';}
 export function extname(path:string){const n=basename(path),i=n.lastIndexOf('.');return i>=0?n.slice(i):'';}
 export function manifest(workbook:string|null,sheets:Sheet[],root:string,revision:number,generation:number,fs:FilePort,embedded?:EmbeddedBrowserResources){
  return {workbook:workbook?basename(workbook):null,generation,content_revision:revision,
- reference_svgs:Object.fromEntries([['psd','PSD_base.svg'],['octave','1-3-Octave_base.svg']].map(([k,f])=>[k,{available:embedded?(k==='psd'?(embedded.psdAvailable??embedded.psd!==null&&embedded.psd!==undefined):(embedded.octaveAvailable??embedded.octave!==null&&embedded.octave!==undefined)):fs.stat(fs.join(root,f))==='file',url:'/viewer/assets/'+f}])),
+ reference_svgs:Object.fromEntries([['psd','PSD_base.svg'],['octave','1-3-Octave_base.svg']].map(([k,f])=>[k,{available:embedded?(k==='psd'?(embedded.psdAvailable??(embedded.psd!==null&&embedded.psd!==undefined)):(embedded.octaveAvailable??(embedded.octave!==null&&embedded.octave!==undefined))):fs.stat(fs.join(root,f))==='file',url:'/viewer/assets/'+f}])),
  layers:['Fab','Subfab'].map((title,i)=>{const s=sheets[i],img=s?.objects.find(o=>o.type==='image');const ox=img?.bounds_emu.x??0,oy=img?.bounds_emu.y??0;
  return {title,sheet:s?.sheet??null,available:!!s,image_origin_emu:img?{x:ox,y:oy}:null,objects:s?.objects.map((o,j)=>{
   const clone=JSON.parse(JSON.stringify(o)) as typeof o;const image_part=clone.image_part;delete clone.image_part;
