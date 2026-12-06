@@ -14,10 +14,14 @@ export class StartupDiagnostics {
   const started=Date.now();
   try{return work();}finally{this.entries.push({name,elapsed:Date.now()-started});}
  }
- async measureAsync<T>(name:string,work:()=>Promise<T>):Promise<T>{
+ measureAsync<T>(name:string,work:()=>Promise<T>):Promise<T>{
   if(!this.enabled||this.reported)return work();
   const started=Date.now();
-  try{return await work();}finally{this.entries.push({name,elapsed:Date.now()-started});}
+  return work().then(value=>{
+   this.entries.push({name,elapsed:Date.now()-started});return value;
+  },error=>{
+   this.entries.push({name,elapsed:Date.now()-started});throw error;
+  });
  }
  record(name:string,elapsed:number){
   if(this.enabled&&!this.reported)this.entries.push({name,elapsed:Math.max(0,elapsed)});
