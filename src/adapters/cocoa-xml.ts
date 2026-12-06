@@ -30,7 +30,8 @@ export function createCocoaXmlPort():XmlPort{
    if(kind===ELEMENT){const v=convert(c);children.push(v);text+=v.textContent||'';}
    else if(kind===TEXT)text+=string(c.stringValue); // includes CDATA
   }
-  return {nodeType:1,localName:string(n.localName)||string(n.name),textContent:text,childNodes:children,attributes:attrs,
+  const value=string(n.stringValue);
+  return {nodeType:1,localName:string(n.localName)||string(n.name),textContent:value!==''?value:text,childNodes:children,attributes:attrs,
    getAttribute(name){const value=values['$'+name];return value===undefined?null:value;},
    hasAttribute(name){return values['$'+name]!==undefined;}};
  }
