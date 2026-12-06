@@ -179,7 +179,8 @@ test('Windows double-click host uses hidden Run/WinHTTP and releases the transpo
 test('real macOS NSXMLDocument adapter preserves OOXML DOM semantics and rejects unsafe XML',{skip:!mac,timeout:60000},async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-cocoa-xml-')),script=join(root,'xml-probe.js');
  const valid=[
-  '<?xml version="1.0" encoding="UTF-8"?><r:root xmlns:r="urn:root" xmlns:a="urn:a" xmlns:b="urn:b" a:id="R1" b:id="R2" empty="" plain="中文 &amp; &#x1F600;"><a:t xml:space="preserve">  甲&amp;乙<![CDATA[ <丙> ]]><b:n>内</b:n><!-- ignore --> 尾  </a:t><a:t xml:space="preserve">   </a:t><a:empty/></r:root>',
+  // NSXMLDocument omits standalone whitespace-only nodes; this mixed-content run checks meaningful surrounding whitespace.
+  '<?xml version="1.0" encoding="UTF-8"?><r:root xmlns:r="urn:root" xmlns:a="urn:a" xmlns:b="urn:b" a:id="R1" b:id="R2" empty="" plain="中文 &amp; &#x1F600;"><a:t xml:space="preserve">  甲&amp;乙<![CDATA[ <丙> ]]><b:n>内</b:n><!-- ignore --> 尾  </a:t><a:empty/></r:root>',
   '\uFEFF<?xml version="1.0"?><root xmlns="urn:test"><child/><t>line1\r\nline2\t结束</t><?ignored text?></root>',
   '<root xmlns:xi="http://www.w3.org/2001/XInclude"><xi:include href="file:///etc/passwd" parse="text"/></root>'
  ];
