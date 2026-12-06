@@ -55,7 +55,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
   run('--sync-notes');const second=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(second.map(r=>[r.folder,r.timestamp,r.note]),[['A_MACHINE',DATE,''],['Z_MACHINE',EARLIER,''],['Z_MACHINE',DATE,MANUAL]]);
   const before=readFileSync(notePath);run('--sync-notes');assert.deepEqual(readFileSync(notePath),before);
   rmSync(notePath); // prove normal startup creates sibling CSV too
-  const child=spawn(executable,[...args,'--no-browser','--port','0'],{env:nativeEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
+  const child=spawn(executable,[...args,'--no-browser','--port','0','--profile'],{env:nativeEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
   let output='';child.stdout.on('data',b=>output+=String(b));child.stderr.on('data',b=>output+=String(b));
   try{
    const deadline=Date.now()+30000;let url:string|undefined;
@@ -83,6 +83,9 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
     console.log(mode+' embedded static resources match build inputs byte-for-byte; same-directory data without assets: PASS');
    }
    assert.equal(await (await get('/viewer/cad_viewer.js')).text(),resources.script);
+   const profileHost=windows?'cscript':'JXA';
+   for(const phase of ['startup.total','workspace.select','xlsx.read','zip.unpack','xlsx.parse','notes.sync','http.listen','resource.html.decode','resource.psd_svg.decode','resource.octave_svg.decode','resource.browser_js.decode'])
+    assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);
    const cat=await (await get('/viewer/cad-svg-catalog/0/2')).json();assert.equal(cat.time_descriptions[DATE],MANUAL);assert.ok(cat.pairs[DATE].X);
    assert.equal(await (await get(cat.pairs[DATE].X.psd)).text(),'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
    const key=JSON.stringify({folder:'Z_MACHINE',match:'Z_MACHINE',timestamp:DATE,axis:'X'});
