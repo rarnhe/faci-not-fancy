@@ -9,5 +9,5 @@ export interface EmbeddedBrowserResources {
  loadHtml?:()=>Bytes;loadPsd?:()=>Bytes|null;loadOctave?:()=>Bytes|null;
 }
 export interface BrowserResources {
- htmlPath?:string;script?:string;loadScript?:()=>string;embedded?:EmbeddedBrowserResources;
+ htmlPath?:string;script:string;loadScript?:()=>string;embedded?:EmbeddedBrowserResources;
 }
