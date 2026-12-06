@@ -12,38 +12,15 @@ function string(v:any):string{
  const value=typeof v==='string'?v:ObjC.unwrap(v);
  return value===undefined||value===null?'':String(value);
 }
-function preserveWhitespace(source:string){
- let start=-1,end=-1;
- for(let i=0;i<source.length;i++){
-  if(source.charAt(i)!=='<')continue;
-  if(source.slice(i,i+4)==='<!--'){const close=source.indexOf('-->',i+4);if(close<0)return {source,injected:false};i=close+2;continue;}
-  if(source.charAt(i+1)==='?'||source.charAt(i+1)==='!'){const close=source.indexOf('>',i+2);if(close<0)return {source,injected:false};i=close;continue;}
-  if(source.charAt(i+1)==='/')continue;
-  let quote='';
-  for(let j=i+1;j<source.length;j++){
-   const ch=source.charAt(j);
-   if(quote){if(ch===quote)quote='';}
-   else if(ch==='"'||ch==="'")quote=ch;
-   else if(ch==='>'){start=i;end=j;break;}
-  }
-  break;
- }
- if(start<0||end<0)return {source,injected:false};
- const tag=source.slice(start,end+1);
- if(/\bxml:space\s*=/i.test(tag))return {source,injected:false};
- const insertion=source.charAt(end-1)==='/'?end-1:end;
- return {source:source.slice(0,insertion)+' xml:space="preserve"'+source.slice(insertion),injected:true};
-}
 export function createCocoaXmlPort():XmlPort{
  ObjC.import('Foundation');
- function convert(n:any,injectedRoot=false):XmlNode{
+ function convert(n:any):XmlNode{
   const attrs:XmlAttr[]=[],children:XmlNode[]=[],values:Record<string,string>={};
   // NSXML exposes namespace declarations separately from ordinary attributes.
   // Preserve qualified names for getAttribute and local names for OOXML.
   const attributes=ObjC.unwrap(n.attributes)||[];
   for(let i=0;i<attributes.length;i++){
    const a=attributes[i],name=string(a.name),value=string(a.stringValue);
-   if(injectedRoot&&name==='xml:space')continue;
    attrs.push({localName:string(a.localName)||name,value});values['$'+name]=value;
   }
   let text='';
@@ -53,8 +30,7 @@ export function createCocoaXmlPort():XmlPort{
    if(kind===ELEMENT){const v=convert(c);children.push(v);text+=v.textContent||'';}
    else if(kind===TEXT)text+=string(c.stringValue); // includes CDATA
   }
-  const value=string(n.stringValue);
-  return {nodeType:1,localName:string(n.localName)||string(n.name),textContent:value!==''?value:text,childNodes:children,attributes:attrs,
+  return {nodeType:1,localName:string(n.localName)||string(n.name),textContent:text,childNodes:children,attributes:attrs,
    getAttribute(name){const value=values['$'+name];return value===undefined?null:value;},
    hasAttribute(name){return values['$'+name]!==undefined;}};
  }
@@ -62,13 +38,12 @@ export function createCocoaXmlPort():XmlPort{
   // Same conservative pre-parse DTD policy as Node and Windows.
   if(/<!DOCTYPE|<!ENTITY/i.test(s))throw Error('DTD prohibited');
   const error=Ref();
-  const prepared=preserveWhitespace(s);
-  const doc=$.NSXMLDocument.alloc.initWithXMLStringOptionsError(prepared.source,OPTIONS,error);
+  const doc=$.NSXMLDocument.alloc.initWithXMLStringOptionsError(s,OPTIONS,error);
   const issue=error[0];
   if(!doc||doc.isNil()||(issue&&!issue.isNil()))throw Error('XML parse failed'+(issue&&!issue.isNil()?': '+string(issue.localizedDescription):''));
   const root=doc.rootElement;
   if(!root||root.isNil()||Number(root.kind)!==ELEMENT)throw Error('XML root missing');
   // Return a detached JS tree, not an ObjC object retained by application state.
-  return convert(root,prepared.injected);
+  return convert(root);
  }};
 }
