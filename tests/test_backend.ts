@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {parsePackage} from '../src/core/xlsx_spatial.ts';
+import {selectCsv,csvRank,nameMatches} from '../src/core/cad_svg_catalog.ts';
+import {CadState,manifest} from '../src/core/cad_service.ts';
+import {sceneResponse,Conflict} from '../src/core/scene_store.ts';
+import {createApplication} from '../src/hosts/node.ts';
+import {createNodeFilePort} from '../src/adapters/node-fs.ts';
+import {createDomXmlPort} from '../src/adapters/dom-xml.ts';
+import {selectWorkbookPath} from '../src/core/workspace.ts';
+const fs=createNodeFilePort(),xml=createDomXmlPort();
+const selectWorkbook=(d:string)=>selectWorkbookPath(fs,d);
+function fixture(){const map=new Map<string,Buffer>();const add=(k:string,s:string)=>map.set(k,Buffer.from(s));const rel=(id:string,type:string,target:string)=>'<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'+type+'" Target="'+target+'"/>';const rels=(s:string)=>'<Relationships>'+s+'</Relationships>';add('xl/workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Fab" r:id="a"/><sheet name="Subfab" r:id="b"/></sheets></workbook>');add('xl/_rels/workbook.xml.rels',rels(rel('a','worksheet','worksheets/sheet1.xml')+rel('b','worksheet','worksheets/sheet2.xml')));
+ for(let i=1;i<=2;i++){add('xl/worksheets/sheet'+i+'.xml','<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData><row r="2" hidden="1"/></sheetData></worksheet>');add('xl/worksheets/_rels/sheet'+i+'.xml.rels',rels(rel('d','drawing','../drawings/drawing'+i+'.xml')));const mark=(tag:string,row:number)=>'<'+tag+'><row>'+row+'</row><rowOff>0</rowOff></'+tag+'>';const pic='<pic><nvPicPr><cNvPr name="background"/></nvPicPr><blipFill><blip r:embed="im"/></blipFill><spPr><xfrm><off x="0" y="bad"/><ext cx="900000" cy="762000"/></xfrm></spPr></pic>';const shape='<sp><nvSpPr><cNvPr name="ellipse"/><cNvSpPr/></nvSpPr><spPr><xfrm><off x="0"/><ext cx="10000" cy="10000"/></xfrm><prstGeom prst="ellipse"/></spPr></sp>';add('xl/drawings/drawing'+i+'.xml','<wsDr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><twoCellAnchor>'+mark('from',0)+mark('to',3)+pic+'</twoCellAnchor><oneCellAnchor>'+mark('from',1)+shape+'</oneCellAnchor></wsDr>');add('xl/drawings/_rels/drawing'+i+'.xml.rels',rels(rel('im','image','../media/image.png')));}
+ map.set('xl/media/image.png',Buffer.from([137,80,78,71]));return map;}
+test('XLSX strict two layers, hidden row, independent saved geometry and calibration',()=>{const sheets=parsePackage(fixture(),xml);assert.equal(sheets.length,2);assert.equal(sheets[0].objects[1].bounds_emu.y,381000);assert.equal(sheets[0].objects[1].bounds_emu.width,10000);assert.equal(sheets[0].objects[0].vertical_geometry.calibration_status,'applied');const m=manifest('a.xlsx',sheets,'.',1,1,fs);assert.equal(m.layers[0].objects[0].bounds_emu.y,0);assert.equal('image_part' in m.layers[0].objects[0],false);});
+test('CSV cross-day strictly earlier and PSD companion',()=>{const p='B_20261204000000_+X_PSD.csv',t='B_20261203235959_+X_Time.csv';assert.equal(csvRank(t,'20261204000000'),1);assert.deepEqual(selectCsv([p,t,'B_20261203235900_+X_Time.csv','C_20261203235959_+X_Time.csv'],'20261204000000','X'),[p,t]);assert.equal(nameMatches('B12_foo','B1'),false);});
+test('workbook count and no-write scene reads, optimistic updates',async()=>{const d=mkdtempSync(join(tmpdir(),'faci-'));try{assert.equal(selectWorkbook(d),null);const s=new CadState(d,fs,xml);s.workbook=join(d,'a.xlsx');const empty=sceneResponse(s);assert.equal(existsSync(join(d,'a.json')),false);const scene={name:'A',view:{space:'picture-bounds-normalized-v1',target:[0,0,0],offset:[0,0,2],quaternion:[0,0,0,1],up:[0,1,0],zoom:1},overlays:[]};const a=sceneResponse(s,{revision:empty.revision,scene});const b=sceneResponse(s,{revision:a.revision,scene:{...scene,name:'a'}});assert.equal(a.scenes[0].id,b.scenes[0].id);assert.throws(()=>sceneResponse(s,{revision:empty.revision,scene}),Conflict);writeFileSync(join(d,'a.xlsx'),'');writeFileSync(join(d,'b.xlsx'),'');assert.throws(()=>selectWorkbook(d));}finally{rmSync(d,{recursive:true,force:true})}});
+test('HTTP blank startup, private XLSX and write routes',async()=>{const d=mkdtempSync(join(tmpdir(),'faci-'));const {server}=await createApplication(d);try{await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');const root='http://127.0.0.1:'+addr.port;const res=await fetch(root+'/viewer/cad-layout.json');assert.equal(res.status,200);assert.equal((await res.json()).layers.length,2);assert.equal((await fetch(root+'/viewer/assets/private.xlsx')).status,404);assert.equal((await fetch(root+'/viewer/cad-svg-style',{method:'POST'})).status,405);}finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(d,{recursive:true,force:true})}});
+
+import {createCoreApplication} from '../src/core/application.ts';
+import {PSD_FIXTURE,OCTAVE_FIXTURE} from './embedded_fixture.ts';
+
+test('embedded static resources are authoritative, with no disk fallback even when absent',()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-static-'));
+ try{
+  for(const name of ['index.html','PSD_base.svg','1-3-Octave_base.svg'])writeFileSync(join(root,name),'disk sentinel');
+  const html=Buffer.from('\uFEFF<!DOCTYPE html><title>内嵌页面</title>\r\n');
+  const port=createNodeFilePort(),guard={...port,stat(path:string){
+   assert.ok(!/[\\/](?:index\.html|PSD_base\.svg|1-3-Octave_base\.svg)$/i.test(path),'embedded manifest must not stat static resources');
+   return port.stat(path);
+  },readBytes(path:string,max:number){
+   assert.ok(!/[\\/](?:index\.html|PSD_base\.svg|1-3-Octave_base\.svg)$/i.test(path),'embedded routes must not read static resources');
+   return port.readBytes(path,max);
+  }};
+  const app=createCoreApplication(root,guard,xml,{script:'',embedded:{html,psd:PSD_FIXTURE,octave:OCTAVE_FIXTURE}});
+  const get=(url:string)=>app.handle({method:'GET',url,headers:{host:'127.0.0.1:8888'},body:[]});
+  for(const [url,data,mime] of [['/viewer/index.html',html,'text/html; charset=utf-8'],['/viewer/assets/PSD_base.svg',PSD_FIXTURE,'image/svg+xml'],['/viewer/assets/1-3-Octave_base.svg',OCTAVE_FIXTURE,'image/svg+xml']] as const){
+   const r=get(url);assert.equal(r.status,200);assert.equal(r.headers['Content-Type'],mime);assert.deepEqual(Buffer.from(r.body),data);
+  }
+  assert.equal(app.state.getManifest().reference_svgs.psd.available,true);
+  assert.equal(app.state.getManifest().reference_svgs.octave.available,true);
+  const absent=createCoreApplication(root,guard,xml,{script:'',embedded:{html,psd:null,octave:null}});
+  assert.equal(absent.state.getManifest().reference_svgs.psd.available,false);
+  assert.equal(absent.state.getManifest().reference_svgs.octave.available,false);
+  assert.equal(absent.handle({method:'GET',url:'/viewer/assets/PSD_base.svg',headers:{host:'127.0.0.1:8888'},body:[]}).status,404);
+  // The normal file-backed Node/JXA mode is unchanged.
+  const disk=createCoreApplication(root,port,xml,{script:''});
+  assert.equal(disk.state.getManifest().reference_svgs.psd.available,true);
+  assert.equal(Buffer.from(disk.handle({method:'GET',url:'/viewer/index.html',headers:{host:'127.0.0.1:8888'},body:[]}).body).toString(),'disk sentinel');
+ }finally{rmSync(root,{recursive:true,force:true});}
+});

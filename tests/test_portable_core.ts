@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash,randomBytes} from 'node:crypto';
+import {deflateRawSync,constants} from 'node:zlib';
+import {utf8,utf8Text,base64,unbase64,sha256} from '../src/shared/binary.ts';
+import {inflateRaw,unzipPackage} from '../src/shared/zip.ts';
+import {exactAdd,exactSub,exactMul,roundRatio} from '../src/shared/exact-integer.ts';
+import {parsePackage} from '../src/core/xlsx_spatial.ts';
+import {createDomXmlPort} from '../src/adapters/dom-xml.ts';
+import {parseHttpRequest,readHttpRequest,wireResponse} from '../src/shared/http-wire.ts';
+import {json} from '../src/core/application.ts';
+import {gifWorkbook,zip} from './gif_workbook_fixture.ts';
+test('portable byte codecs and SHA256 match native Node reference',()=>{
+ for(const text of ['', '中文,😀\r\n\ufeff','\u0000\u007f\u0080\u0800𐐷']){
+  assert.deepEqual(Buffer.from(utf8(text)),Buffer.from(text));assert.equal(utf8Text(utf8(text)),text);
+ }
+ for(const n of [0,1,2,3,55,56,63,64,65,1023,65536]){
+  const input=randomBytes(n);assert.equal(base64(input),input.toString('base64'));assert.deepEqual(Buffer.from(unbase64(base64(input))),input);
+  assert.equal(sha256(input),createHash('sha256').update(input).digest('hex'));
+ }
+ assert.throws(()=>utf8Text([0xc0,0x80]));assert.throws(()=>unbase64('a==='));
+});
+test('portable DEFLATE decodes stored, fixed and dynamic streams with strict bounds',()=>{
+ for(const input of [Buffer.alloc(0),Buffer.from('fab'.repeat(10000)),randomBytes(8192),Buffer.from('中文文本'.repeat(1000))]){
+  for(const options of [{level:0},{strategy:constants.Z_FIXED},{level:9}]){
+   const compressed=deflateRawSync(input,options);
+   assert.deepEqual(Buffer.from(inflateRaw(compressed,input.length)),input);
+   if(input.length)assert.throws(()=>inflateRaw(compressed,input.length-1));
+   assert.throws(()=>inflateRaw(compressed,input.length+1));
+  }
+ }
+ const xml=createDomXmlPort(),a=parsePackage(unzipPackage(gifWorkbook(true)),xml),b=parsePackage(unzipPackage(gifWorkbook(true,true)),xml);
+ assert.deepEqual(a,b);
+ const bad=zip(new Map([['xl/workbook.xml',Buffer.from('valid')]]));bad[30+'xl/workbook.xml'.length]^=1;assert.throws(()=>unzipPackage(bad),/CRC/);
+ assert.throws(()=>unzipPackage(Buffer.from('not a ZIP')));
+});
+test('portable exact signed products and half-even rounding match BigInt reference',()=>{
+ const reference=(n:bigint,d:bigint)=>{const sign=n<0n?-1n:1n,a=n*sign,q=a/d,r=a%d;return Number(sign*(q+(r*2n>d||(r*2n===d&&q%2n===1n)?1n:0n)));};
+ const samples=['0','1','-1','-999999999999999','9007199254740991','-9007199254740991','1000000000000000','1234567890123456'];
+ for(const a of samples)for(const b of samples){
+  assert.equal(exactAdd(a,b),String(BigInt(a)+BigInt(b)));assert.equal(exactSub(a,b),String(BigInt(a)-BigInt(b)));assert.equal(exactMul(a,b),String(BigInt(a)*BigInt(b)));
+ }
+ for(let i=-50;i<=50;i++)for(let d=1;d<=25;d++)assert.equal(roundRatio(String(i),String(d)),reference(BigInt(i),BigInt(d)));
+ const n=exactMul('9007199254740991','9007199254740990');assert.equal(roundRatio(n,'9007199254740991'),9007199254740990);
+});
+test('wire protocol handles split UTF-8 POST and rejects ambiguous request framing',()=>{
+ const body=utf8('{"note":"中文"}'),head=utf8('POST /viewer/scenes.json HTTP/1.1\r\nHost: 127.0.0.1:8888\r\nContent-Length: '+body.length+'\r\n\r\n');
+ const input=Buffer.concat([Buffer.from(head),Buffer.from(body)]);let offset=0;
+ const req=readHttpRequest(()=>offset<input.length?input.subarray(offset,offset+=3):null);
+ assert.equal(req?.method,'POST');assert.equal(utf8Text(req!.body),'{"note":"中文"}');
+ assert.throws(()=>parseHttpRequest(utf8('GET / HTTP/1.1\r\nHost: localhost\r\nHost: other\r\n\r\n')));
+ const res=Buffer.from(wireResponse(json({note:'中文'})));assert.ok(res.toString().includes('Content-Length: '+Buffer.byteLength('{"note":"中文"}')));
+});
+
+test('DEFLATE range decoding and plain-array input match native reference',()=>{
+ for(const input of [Buffer.alloc(0),Buffer.alloc(70000,65),randomBytes(70000),Buffer.from('abc中文'.repeat(20000))]){
+  for(const options of [{level:0},{strategy:constants.Z_FIXED},{level:9}]){
+   const packed=deflateRawSync(input,options),wrapped=Buffer.concat([Buffer.from([1,2,3]),packed,Buffer.from([4,5])]);
+   for(const data of [wrapped,Array.from(wrapped)]){
+    assert.deepEqual(Buffer.from(inflateRaw(data,input.length,3,packed.length)),input);
+    assert.throws(()=>inflateRaw(data,input.length,3,0));
+    assert.throws(()=>inflateRaw(data,input.length,3,data.length));
+   }
+  }
+ }
+});

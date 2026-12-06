@@ -1,0 +1,35 @@
+{
+  "name": "faci-not-fancy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/hosts/node.ts",
+    "build": "node build.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node tests/run_tests.ts",
+    "dev": "node src/hosts/node.ts"
+  },
+  "dependencies": {
+    "@xmldom/xmldom": "^0.8.11",
+    "three": "0.160.0",
+    "gifuct-js": "2.1.2"
+  },
+  "devDependencies": {
+    "@types/node": "24.0.0",
+    "@types/three": "0.160.0",
+    "esbuild": "0.25.5",
+    "typescript": "5.8.3",
+    "playwright": "1.52.0",
+    "@babel/core": "^7.29.7",
+    "@babel/preset-env": "^7.29.7",
+    "@babel/plugin-transform-property-literals": "^7.29.7",
+    "@babel/plugin-transform-member-expression-literals": "^7.22.5",
+    "@babel/plugin-transform-reserved-words": "^7.29.7",
+    "@types/babel__core": "^7.20.5",
+    "acorn": "^8.15.0"
+  }
+}
