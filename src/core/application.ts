@@ -46,8 +46,9 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    if(p==='/viewer/index.html'){
     if(resources.embedded){
      const embedded=resources.embedded,available=embedded.htmlAvailable===undefined?(embedded.html!==null&&embedded.html!==undefined):embedded.htmlAvailable;
+     if(!available)return json({error:'embedded HTML unavailable'},404);
      const data=embedded.loadHtml?embedded.loadHtml():embedded.html;
-     return !available||data===null||data===undefined?json({error:'embedded HTML unavailable'},404):response(200,'text/html; charset=utf-8',data);
+     return data===null||data===undefined?json({error:'embedded HTML unavailable'},404):response(200,'text/html; charset=utf-8',data);
     }
     const path=resources.htmlPath||fs.join(root,'index.html');
     return response(200,'text/html; charset=utf-8',fs.readBytes(path,2*1024*1024));
@@ -76,8 +77,9 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
     if(resources.embedded&&parts.length===1&&(parts[0].toLowerCase()==='psd_base.svg'||parts[0].toLowerCase()==='1-3-octave_base.svg')){
      const embedded=resources.embedded,isPsd=parts[0].toLowerCase()==='psd_base.svg';
      const available=isPsd?(embedded.psdAvailable===undefined?(embedded.psd!==null&&embedded.psd!==undefined):embedded.psdAvailable):(embedded.octaveAvailable===undefined?(embedded.octave!==null&&embedded.octave!==undefined):embedded.octaveAvailable);
+     if(!available)return json({error:'reference unavailable at build time'},404);
      const data=isPsd?(embedded.loadPsd?embedded.loadPsd():embedded.psd):(embedded.loadOctave?embedded.loadOctave():embedded.octave);
-     return !available||data===null||data===undefined?json({error:'reference unavailable at build time'},404):response(200,'image/svg+xml',data,svgHeaders);
+     return data===null||data===undefined?json({error:'reference unavailable at build time'},404):response(200,'image/svg+xml',data,svgHeaders);
     }
     const f=asset(fs,root,parts),svg=extname(f).toLowerCase()==='.svg';
     return response(200,svg?'image/svg+xml':'text/csv; charset=utf-8',fs.readBytes(f,128*1024*1024),svg?svgHeaders:{});
