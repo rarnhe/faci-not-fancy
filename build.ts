@@ -101,8 +101,9 @@ export async function buildRelease(options:{referenceAssets?:string;outputDir?:s
  const cscript='/* Classic JScript / ASCII, ES3 checked */\n'+probe+payload+nativePayload+lowered.code+'\n';
  validateClassicJScript(cscript);
  await writeFile(join(DIST,'FACInotFancy_cscript.js'),cscript.replace(/\r?\n/g,'\r\n'),'ascii');
- // Clean only obsolete known build outputs, never user assets.
- for(const file of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_wsh.js','FACInotFancy_automator.js','WshHttpServer.dll','WshHttpServer.manifest'])await rm(join(DIST,file),{force:true});
+ // Clean only obsolete generated JS outputs. The native DLL/manifest are no longer
+ // dist outputs; never unlink them because a running WSH process may have the DLL loaded.
+ for(const file of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_wsh.js','FACInotFancy_automator.js'])await rm(join(DIST,file),{force:true});
  // No assets directory is generated. Never remove existing legacy assets or engineering data.
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await buildRelease();
