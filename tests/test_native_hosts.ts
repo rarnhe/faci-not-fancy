@@ -75,7 +75,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    const resources=await buildBrowserResources(),htmlBytes=readFileSync(new URL('../assets/index.html',import.meta.url));
    {assert.ok(existsSync(notePath),'startup must write sibling CSV');assert.deepEqual(parseNotes(readFileSync(notePath,'utf8')),second.map(r=>({...r,note:''})));writeFileSync(notePath,before);}
    const expectedResources={...resources,embedded:{html:htmlBytes,psd:PSD_FIXTURE,octave:OCTAVE_FIXTURE}};
-   const reference=createCoreApplication(assets,createNodeFilePort(),createDomXmlPort(),expectedResources).state.getManifest();
+   const reference=createCoreApplication(assets,createNodeFilePort(),createNodeXmlPort(),expectedResources).state.getManifest();
    assert.deepEqual(manifest,reference,'native ZIP/XML/geometry must equal Node manifest');
    const image=await get(manifest.layers[0].objects[0].image_url!);assert.equal(image.headers.get('content-type'),'image/gif');assert.deepEqual(Buffer.from(await image.arrayBuffer()),loopingGif);
    {
@@ -204,7 +204,7 @@ test('real macOS NSXMLDocument adapter preserves OOXML DOM semantics and rejects
   attributes:Array.from(n.attributes as ArrayLike<any>).filter(a=>a.namespaceURI!=='http://www.w3.org/2000/xmlns/').map(a=>({localName:a.localName,value:a.value})),
   values:names.map(k=>[k,n.hasAttribute(k),n.hasAttribute(k)?n.getAttribute(k):null]),
   children:Array.from(n.childNodes as ArrayLike<any>).filter(c=>c.nodeType===1).map(projection)});
- const expected=valid.map(s=>projection(createDomXmlPort().parse(s)));
+ const expected=valid.map(s=>projection(createNodeXmlPort().parse(s)));
  try{
   await build({stdin:{contents:"import {createCocoaXmlPort} from './src/adapters/cocoa-xml.ts';\n"+
    "const inputs="+JSON.stringify([...valid,...invalid])+",names="+JSON.stringify(names)+";\n"+
