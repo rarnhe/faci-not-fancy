@@ -44,7 +44,7 @@ export function inflateRaw(input:Bytes,length:number,start=0,size=input.length-s
  }while(!last);
  if(pos!==length)throw Error('DEFLATE output length mismatch');return out;
 }
-export interface ZipProfile {record(name:string,elapsed:number):void}
+export interface ZipProfile {record(name:string,elapsed:number):void;recordValue(name:string,value:number,unit:string):void}
 export function unzipPackage(data:Bytes,profile?:ZipProfile):Map<string,Bytes>{
  const elapsed:Record<string,number>={open:0,enumerate:0,read:0,inflate:0,decode:0,crc32:0};
  let entryCount=0,compressedBytes=0,uncompressedBytes=0;
@@ -70,6 +70,6 @@ export function unzipPackage(data:Bytes,profile?:ZipProfile):Map<string,Bytes>{
   total+=length;result.set(name,value);
  }
  add('enumerate',enumerateStarted);if(p!==end)throw Error('Invalid ZIP directory length');
- if(profile){profile.record('zip.open',elapsed.open);profile.record('zip.entries.enumerate',elapsed.enumerate);profile.record('zip.entry.read',elapsed.read);profile.record('zip.entry.inflate',elapsed.inflate);profile.record('zip.entry.decode',elapsed.decode);profile.record('zip.entry.crc32',elapsed.crc32);profile.record('zip.entry.count',entryCount);profile.record('zip.bytes.compressed',compressedBytes);profile.record('zip.bytes.uncompressed',uncompressedBytes);}
+ if(profile){profile.record('zip.open',elapsed.open);profile.record('zip.entries.enumerate',elapsed.enumerate);profile.record('zip.entry.read',elapsed.read);profile.record('zip.entry.inflate',elapsed.inflate);profile.record('zip.entry.decode',elapsed.decode);profile.record('zip.entry.crc32',elapsed.crc32);profile.recordValue('zip.entry.count',entryCount,'entries');profile.recordValue('zip.bytes.compressed',compressedBytes,'bytes');profile.recordValue('zip.bytes.uncompressed',uncompressedBytes,'bytes');}
  return result;
 }
