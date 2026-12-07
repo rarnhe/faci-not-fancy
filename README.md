@@ -27,10 +27,12 @@ npm install
 ```text
 dist/
 ├── FACInotFancy_osascript.js
-└── FACInotFancy_cscript.js
+├── FACInotFancy_cscript.js
+├── WshHttpServer.dll       # Windows 独立原生产物
+└── WshHttpServer.manifest  # Windows 独立原生产物
 ```
 
-`npm run build` 在所有平台只生成两个独立 JS 文件，不调用 CMake 或 C++ 编译器。Windows 版额外从根目录 `assets/WshHttpServer.dll`、`assets/WshHttpServer.manifest` 读取已构建的 x64 原生资源并 Base64 内嵌；JXA 不嵌入 Windows DLL。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，Node 运行时读取文件，JXA 和 WSH 构建时均将其原始字节及 assets/PSD_base.svg、assets/1-3-Octave_base.svg 以 Base64 内嵌；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建不再创建 dist/assets，也不复制或覆盖工程数据；旧 dist/assets 若存在则保留。
+`npm run build` 在所有平台只生成两个独立 JS 文件，不调用 CMake 或 C++ 编译器。Windows DLL 和 Manifest 独立编译并发布到 `dist/`；`npm run build` 不读取、复制、嵌入或删除它们。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，Node 运行时读取文件，JXA 和 WSH 构建时均将其原始字节及 assets/PSD_base.svg、assets/1-3-Octave_base.svg 以 Base64 内嵌；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建不再创建 dist/assets，也不复制或覆盖工程数据；旧 dist/assets 若存在则保留。
 
 macOS：
 ```sh
@@ -39,34 +41,36 @@ osascript -l JavaScript dist/FACInotFancy_osascript.js
 
 Windows：
 ```cmd
-cscript //nologo //E:JScript dist\FACInotFancy_cscript.js
+cscript //nologo //E:JScript dist\FACInotFancy_cscript.js dist\WshHttpServer.manifest --profile
 ```
-原生单文件发布：将 FACInotFancy_cscript.js（Windows）或 FACInotFancy_osascript.js（macOS） 放在任意工程目录，与唯一 XLSX、机台数据文件夹同级。CSV 备注和 JSON 场景也写入该目录；不需要 assets 子目录或独立 index.html / PSD_base.svg / 1-3-Octave_base.svg。构建时从仓库根目录 assets 读取三份静态资源，Base64 内嵌并在运行时从内存返回原始字节。修改底图或 HTML 后须重新构建两个发布脚本；Node 仍直接读取文件。若构建时某张可选参考 SVG 缺失，会给出警告，该图不可用（不会读取运行目录的同名 SVG，也不会生成假底图）。工程 XLSX、测点 SVG/CSV 和备注/场景不会嵌入 JS。
+原生发布：Windows 将 FACInotFancy_cscript.js 放在工程目录并在启动时明确指定 WshHttpServer.manifest（DLL 必须与清单同目录）；macOS 仍只需 FACInotFancy_osascript.js。脚本放在任意工程目录，与唯一 XLSX、机台数据文件夹同级。CSV 备注和 JSON 场景也写入该目录；不需要 assets 子目录或独立 index.html / PSD_base.svg / 1-3-Octave_base.svg。构建时从仓库根目录 assets 读取三份静态资源，Base64 内嵌并在运行时从内存返回原始字节。修改底图或 HTML 后须重新构建两个发布脚本；Node 仍直接读取文件。若构建时某张可选参考 SVG 缺失，会给出警告，该图不可用（不会读取运行目录的同名 SVG，也不会生成假底图）。工程 XLSX、测点 SVG/CSV 和备注/场景不会嵌入 JS。
 
 ```text
 工程目录/
 ├── FACInotFancy_cscript.js  # 或 FACInotFancy_osascript.js
+├── WshHttpServer.dll        # Windows；可与清单一起放在其他目录
+├── WshHttpServer.manifest   # Windows
 ├── luoD.xlsx
 ├── luoD.csv              # 自动增量创建，无表头
 ├── luoD.json             # 首次保存场景创建
 └── BODYv2/               # 实际测点 SVG / CSV
 ```
 
-Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证 System32 / SysWOW64 的 `--check`（只有 System32 x64 可以加载 COM DLL），并执行真实 RegFree COM HTTP.sys 测试和原生 CTest。也可使用 wscript.exe 双击运行。Windows 使用仓库内 `src/native/wsh-http/` 的 C++ HTTP.sys v2 COM 工程，通过 `Microsoft.Windows.ActCtx` + 清单进行免注册 DLL 加载，不调用 PowerShell、不运行子进程、不使用 WinHTTP IPC 或临时握手文件。原生 DLL 直接提供 HTTP.sys 请求队列；WSH 通过 `NextRequest` 调用既有 TypeScript HTTP handler，使用扩展 `SendBase64` 发送二进制内存资源和明确允许的安全响应头。`StaticRoot` 始终为空，工程数据由原本路由决定是否可访问。要求 64 位 System32 Cscript/Wscript，不使用 SysWOW64；HTTP.sys URL 前缀可能需要管理员运行或 URL ACL，例如 `netsh http add urlacl url=http://127.0.0.1:8888/ user=%USERNAME%`（管理员终端执行一次）。只需复制 JS，无需伴随 DLL/manifest。首次 HTTP 启动使用 MSXML Base64 和 ADODB.Stream 将两份原始字节释放到 `%LOCALAPPDATA%/FACInotFancy-http/<SHA256>/`；后续启动在验证两份文件内容完全一致后复用，不读取脚本同目录 DLL。若缓存损坏则拒绝加载，并提示关闭 FACI 后删除该版本目录；`--check` / `--sync-notes` 不释放资源。
+Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证 System32 / SysWOW64 的 `--check`（只有 System32 x64 可以加载 COM DLL），并执行真实 RegFree COM HTTP.sys 测试和原生 CTest。也可使用 wscript.exe 并传入相同的清单参数。Windows 使用仓库内 `src/native/wsh-http/` 的 C++ HTTP.sys v2 COM 工程，通过 `Microsoft.Windows.ActCtx` + 清单进行免注册 DLL 加载，不调用 PowerShell、不运行子进程、不使用 WinHTTP IPC 或临时握手文件。原生 DLL 直接提供 HTTP.sys 请求队列；WSH 通过 `NextRequest` 调用既有 TypeScript HTTP handler，使用扩展 `SendBase64` 发送二进制内存资源和明确允许的安全响应头。`StaticRoot` 始终为空，工程数据由原本路由决定是否可访问。要求 64 位 System32 Cscript/Wscript，不使用 SysWOW64；HTTP.sys URL 前缀可能需要管理员运行或 URL ACL，例如 `netsh http add urlacl url=http://127.0.0.1:8888/ user=%USERNAME%`（管理员终端执行一次）。Windows HTTP 模式必须显式传入 Manifest 路径（第一个脚本参数）；先检查清单、相邻 DLL 及 x64 COM 身份，再交给系统激活。仅使用可信来源的原生组件；外部 DLL 的来源与完整性需由发布流程验证，不再与脚本中的内嵌副本比较。不会创建 LOCALAPPDATA 原生缓存，也不会运行时释放 DLL。 `--check` / `--sync-notes` 不需要清单或 DLL。
 macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程；XML 使用 Foundation NSXMLDocument（禁用 DTD、外部实体和 XInclude），不再内嵌 xmldom。Node 仍使用 xmldom，Windows 仍使用 MSXML。若 Windows 企业策略禁用 COM/HTTP.sys 或未授予 URL 前缀绑定权限，该宿主不能运行。
 
-均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes、--profile。添加 --profile（或设置 FACI_PROFILE=1）可输出统一的启动阶段耗时；Node 输出浏览器 bundle 构建、XLSX 读取/ZIP 解压/XML 几何解析、备注同步及 HTTP 就绪耗时，JXA/WSH 额外在首次请求时报告内嵌 HTML、浏览器脚本和参考 SVG 的延迟 Base64 解码耗时。工作簿 ZIP 解压完成后，profile 还会使用本次真实 XLSX 中所有已解压 ZIP 成员数据，对比原始 CRC32、Slicing-by-4、Slicing-by-8 和 Loop Unrolling-by-8；每种算法执行三轮、按耗时中位数输出。该基准仅用于诊断，不参与 ZIP 校验，也不计入 startup.total；生产 ZIP 校验使用 Slicing-by-8，profile 中的 baseline 保留原始逐字节算法作为对照。 WSH 的 `http.com.extract`、`http.com.activation` 与 `http.http_sys.bind` 分别记录资源释放/缓存验证、COM 激活和 HTTP.sys 绑定阶段；PowerShell 子进程相关阶段不再存在。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
+均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes、--profile。添加 --profile（或设置 FACI_PROFILE=1）可输出统一的启动阶段耗时；Node 输出浏览器 bundle 构建、XLSX 读取/ZIP 解压/XML 几何解析、备注同步及 HTTP 就绪耗时，JXA/WSH 额外在首次请求时报告内嵌 HTML、浏览器脚本和参考 SVG 的延迟 Base64 解码耗时。工作簿 ZIP 解压完成后，profile 还会使用本次真实 XLSX 中所有已解压 ZIP 成员数据，对比原始 CRC32、Slicing-by-4、Slicing-by-8 和 Loop Unrolling-by-8；每种算法执行三轮、按耗时中位数输出。该基准仅用于诊断，不参与 ZIP 校验，也不计入 startup.total；生产 ZIP 校验使用 Slicing-by-8，profile 中的 baseline 保留原始逐字节算法作为对照。 WSH 的 `http.com.manifest`、`http.com.activation` 与 `http.http_sys.bind` 分别记录清单及原生文件检查、COM 激活和 HTTP.sys 绑定阶段；PowerShell 子进程相关阶段不再存在。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
 
 ### 独立更新 Windows 原生 HTTP DLL
 
-只在需要修改 C++ 实现时执行（Windows MinGW-w64、CMake）：
+首次发布或需要修改 C++ 实现时执行（Windows MinGW-w64、CMake）：
 
 ```cmd
 src\native\wsh-http\scripts\build_mingw.bat "C:\path\to\mingw64\bin" build-mingw
 npm run build
 ```
 
-脚本保留原有 PATH 过滤和非 ASCII 路径的临时 subst 处理，编译完成后自动将 `WshHttpServer.dll` 和 `WshHttpServer.manifest` 复制到根目录 `assets/`。这两份预构建资源随仓库维护，普通 `npm run build` 不需要本机 C++ 工具链。Windows `npm test` 另行编译源代码并运行原生 CTest（需要 CMake/MSVC），独立于 TypeScript 构建及已提交的 MinGW DLL；随后用真实 Cscript/WScript 验证实际内嵌的 MinGW 产物。
+脚本保留原有 PATH 过滤和非 ASCII 路径的临时 subst 处理，编译完成后自动将 `WshHttpServer.dll` 和 `WshHttpServer.manifest` 复制到根目录 `dist/`。普通 `npm run build` 不需要本机 C++ 工具链，也不覆盖原生文件。Windows `npm test` 使用 CMake/MSVC 编译源码并运行原生 CTest，再将该对原生文件发布到 dist，由真实 Cscript/WScript 验证。CI 发布 Windows 三文件包。
 
 ### 浏览器与宿主生命周期
 
@@ -227,7 +231,7 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 npm test
 ```
 
-与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04、Windows 和 macOS / Node.js 24 运行（macOS 专测真实 JXA 及服务端，浏览器 WebGL 测试在 Windows/Ubuntu；Windows 真实 cscript）并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用原生 osascript 或 cscript 启动单文件脚本，验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
+与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04、Windows 和 macOS / Node.js 24 运行（macOS 专测真实 JXA 及服务端，浏览器 WebGL 测试在 Windows/Ubuntu；Windows 真实 cscript）并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用原生 osascript 或 cscript 启动独立发布脚本（Windows 显式指定清单），验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
 
 **真实 XLSX 内嵌图片与图元的相对位置，以及右侧两张 SVG 的叠加效果仍需要 Windows 浏览器视觉验证**，CI 无法代替实际资源检查。
 

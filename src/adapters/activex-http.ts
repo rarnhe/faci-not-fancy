@@ -2,84 +2,44 @@ import {base64,utf8} from '../shared/binary.ts';
 import {json} from '../core/application.ts';
 import type {HttpHandler,HttpRequest,HttpResponse} from '../ports/http-port.ts';
 declare const ActiveXObject:any;
-declare const __FACI_HTTP_DLL__:string;
-declare const __FACI_HTTP_MANIFEST__:string;
-declare const __FACI_HTTP_ID__:string;
-/**
- * Registration-free, in-process COM HTTP.sys adapter. The native DLL and its
- * x64 manifest are embedded in the standalone JScript host and materialized
- * into a content-versioned per-user cache. No PowerShell,
- * WinHTTP IPC, regsvr32, URL-file serving or auxiliary process is involved.
+/** Registration-free in-process COM HTTP.sys adapter. Only an explicitly
+ * supplied local manifest and its adjacent native DLL are used. No extraction,
+ * registration, or helper process is performed.
  */
 type Diagnostics={record(name:string,elapsed:number):void};
 type NativeTransport={server:any;actCtx:any;port:number;};
 let prepared:NativeTransport|null=null;
 const prefix=(port:number)=>'http://127.0.0.1:'+port+'/';
-/** MSXML converts Base64 directly to a COM byte SAFEARRAY; ADO persists it
- * without JScript byte loops, text encodings or a shell helper. */
-function binaryNode(){
- const doc=new ActiveXObject('Msxml2.DOMDocument.6.0');
- const node=doc.createElement('binary');
- node.dataType='bin.base64';
- return node;
-}
-function writeEmbedded(path:string,encoded:string){
- const node=binaryNode();
- node.text=encoded;
- const stream=new ActiveXObject('ADODB.Stream');
- stream.Type=1;stream.Open();
- try{stream.Write(node.nodeTypedValue);stream.SaveToFile(path,1);}finally{stream.Close();}
-}
-function equalEmbedded(fso:any,path:string,encoded:string):boolean{
- if(!fso.FileExists(path))return false;
- const file=fso.GetFile(path);
- const size=encoded.length/4*3-(encoded.slice(-2)==='=='?2:encoded.slice(-1)==='='?1:0);
- if(Number(file.Attributes)&1024||Number(file.Size)!==size)return false;
- const stream=new ActiveXObject('ADODB.Stream');
- stream.Type=1;stream.Open();
- try{
-  stream.LoadFromFile(path);
-  const node=binaryNode();node.nodeTypedValue=stream.Read(-1);
-  return String(node.text).replace(/\s/g,'')===encoded;
- }finally{stream.Close();}
-}
-function ensureDirectory(fso:any,path:string){
- if(!fso.FolderExists(path)){try{fso.CreateFolder(path);}catch(e){if(!fso.FolderExists(path))throw e;}}
- if(Number(fso.GetFolder(path).Attributes)&1024)throw Error('Unexpected reparse point in native HTTP cache: '+path);
-}
-function extractNativeHttp(diagnostics?:Diagnostics):string{
+function validateNativeManifest(path:string,diagnostics?:Diagnostics):string{
  const started=Date.now(),fso=new ActiveXObject('Scripting.FileSystemObject');
- const shell=new ActiveXObject('WScript.Shell');
- const local=String(shell.ExpandEnvironmentStrings('%LOCALAPPDATA%'));
- if(!fso.FolderExists(local))throw Error('LOCALAPPDATA directory unavailable for embedded HTTP.sys COM');
- const cache=String(fso.BuildPath(local,'FACInotFancy-http'));
- ensureDirectory(fso,cache);
- const folder=String(fso.BuildPath(cache,__FACI_HTTP_ID__));
- const manifest=String(fso.BuildPath(folder,'WshHttpServer.manifest'));
- const dll=String(fso.BuildPath(folder,'WshHttpServer.dll'));
- const verified=()=>{
-  if(!fso.FolderExists(folder))return false;
-  if(Number(fso.GetFolder(folder).Attributes)&1024)return false;
-  return equalEmbedded(fso,dll,__FACI_HTTP_DLL__)&&equalEmbedded(fso,manifest,__FACI_HTTP_MANIFEST__);
- };
- if(!verified()){
-  if(fso.FolderExists(folder))throw Error('Embedded HTTP.sys cache integrity check failed; close FACI and remove '+folder);
-  // Publish only a complete pair. Concurrent instances may publish the same
-  // version; never overwrite an existing DLL that could be in use.
-  const staging=String(fso.BuildPath(cache,'stage-'+fso.GetTempName()));
-  fso.CreateFolder(staging);
-  try{
-   writeEmbedded(String(fso.BuildPath(staging,'WshHttpServer.dll')),__FACI_HTTP_DLL__);
-   writeEmbedded(String(fso.BuildPath(staging,'WshHttpServer.manifest')),__FACI_HTTP_MANIFEST__);
-   try{fso.MoveFolder(staging,folder);}catch(e){if(!verified())throw e;}
-  }finally{if(fso.FolderExists(staging))fso.DeleteFolder(staging,true);}
-  if(!verified())throw Error('Embedded HTTP.sys cache extraction failed integrity check: '+folder);
+ if(!path)throw Error('HTTP requires an explicit WshHttpServer.manifest path as the first script argument');
+ const manifest=String(fso.GetAbsolutePathName(path));
+ if(!/\.manifest$/i.test(manifest)||!fso.FileExists(manifest))throw Error('HTTP manifest not found: '+manifest);
+ const dll=String(fso.BuildPath(fso.GetParentFolderName(manifest),'WshHttpServer.dll'));
+ if(!fso.FileExists(dll))throw Error('HTTP DLL not found beside manifest: '+dll);
+ for(const file of [manifest,dll]){
+  if(Number(fso.GetFile(file).Attributes)&1024)throw Error('Unexpected reparse point in native HTTP component: '+file);
  }
- if(diagnostics)diagnostics.record('http.com.extract',Date.now()-started);
+ const doc=new ActiveXObject('Msxml2.DOMDocument.6.0');
+ doc.async=false;doc.resolveExternals=false;doc.validateOnParse=false;
+ doc.setProperty('ProhibitDTD',true);
+ doc.setProperty('SelectionNamespaces',"xmlns:a='urn:schemas-microsoft-com:asm.v1'");
+ if(!doc.load(manifest))throw Error('Invalid HTTP manifest XML: '+manifest);
+ const identity=doc.selectSingleNode('/a:assembly/a:assemblyIdentity');
+ const files=doc.selectNodes('/a:assembly/a:file');
+ const entry=doc.selectSingleNode('/a:assembly/a:file/a:comClass');
+ if(!identity||String(identity.getAttribute('name'))!=='WshHttpServer'||String(identity.getAttribute('processorArchitecture'))!=='amd64'||
+    Number(files.length)!==1||String(files.item(0).getAttribute('name'))!=='WshHttpServer.dll'||
+    Number(doc.selectNodes('/a:assembly/a:file/a:comClass').length)!==1||!entry||
+    String(entry.getAttribute('progid'))!=='WshHttpServer.Server'||
+    String(entry.getAttribute('clsid')).toUpperCase()!=='{7A4C2E91-5B8D-4F13-9C24-6E8A1D3F5B02}'||
+    Number(doc.selectNodes('/a:assembly/*').length)!==2||Number(files.item(0).selectNodes('*').length)!==1)
+  throw Error('Invalid x64 WshHttpServer manifest identity: '+manifest);
+ if(diagnostics)diagnostics.record('http.com.manifest',Date.now()-started);
  return manifest;
 }
-function createNativeTransport(port:number,diagnostics?:Diagnostics):NativeTransport{
- const manifest=extractNativeHttp(diagnostics);
+function createNativeTransport(manifestPath:string,port:number,diagnostics?:Diagnostics):NativeTransport{
+ const manifest=validateNativeManifest(manifestPath,diagnostics);
  const activationStarted=Date.now();
  const actCtx=new ActiveXObject('Microsoft.Windows.ActCtx');
  actCtx.Manifest=manifest;
@@ -103,9 +63,9 @@ function createNativeTransport(port:number,diagnostics?:Diagnostics):NativeTrans
  if(!server.IsRunning)throw Error('RegFree COM HTTP.sys server did not enter running state');
  return {actCtx,server,port:selected};
 }
-export function prepareRegFreeHttp(port:number,diagnostics?:Diagnostics){
+export function prepareRegFreeHttp(manifestPath:string,port:number,diagnostics?:Diagnostics){
  if(prepared)throw Error('HTTP.sys transport already prepared');
- prepared=createNativeTransport(port,diagnostics);
+ prepared=createNativeTransport(manifestPath,port,diagnostics);
 }
 export function cancelRegFreeHttpPreparation(){
  const active=prepared;prepared=null;
@@ -134,8 +94,8 @@ function sendResponse(req:any,response:HttpResponse){
  const sent=req.SendBase64(response.status,base64(response.body),contentType,headers);
  if(!sent)throw Error('HTTP.sys SendBase64 failed');
 }
-export function serveRegFreeHttp(port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:Diagnostics){
- const active=prepared||createNativeTransport(port,diagnostics);
+export function serveRegFreeHttp(manifestPath:string,port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:Diagnostics){
+ const active=prepared||createNativeTransport(manifestPath,port,diagnostics);
  prepared=null;
  const server=active.server;
  try{

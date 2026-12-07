@@ -125,20 +125,20 @@ if errorlevel 1 (
     goto :cleanup
 )
 
-rem Publish only the two verified native build outputs to repository assets.
+rem Publish only the two verified native build outputs to repository dist.
 for %%I in ("!REPO_DIR!\..\..\..") do set "FACI_ROOT=%%~fI"
 if not exist "!FACI_ROOT!\build.ts" (
     echo [ERROR] FACI repository root not found.
     set "EXIT_CODE=1"
     goto :cleanup
 )
-if not exist "!FACI_ROOT!\assets" mkdir "!FACI_ROOT!\assets"
-copy /y "!BUILD_DIR!\WshHttpServer.dll" "!FACI_ROOT!\assets\WshHttpServer.dll" >nul
+if not exist "!FACI_ROOT!\dist" mkdir "!FACI_ROOT!\dist"
+copy /y "!BUILD_DIR!\WshHttpServer.dll" "!FACI_ROOT!\dist\WshHttpServer.dll" >nul
 if errorlevel 1 (
     set "EXIT_CODE=1"
     goto :cleanup
 )
-copy /y "!BUILD_DIR!\WshHttpServer.manifest" "!FACI_ROOT!\assets\WshHttpServer.manifest" >nul
+copy /y "!BUILD_DIR!\WshHttpServer.manifest" "!FACI_ROOT!\dist\WshHttpServer.manifest" >nul
 if errorlevel 1 (
     set "EXIT_CODE=1"
     goto :cleanup
@@ -146,7 +146,7 @@ if errorlevel 1 (
 echo [OK] Build succeeded:
 echo   DLL:      !REPO_DIR!\!BUILD_DIR!\WshHttpServer.dll
 echo   Manifest: !REPO_DIR!\!BUILD_DIR!\WshHttpServer.manifest
- echo   Published: !FACI_ROOT!\assets
+echo   Published: !FACI_ROOT!\dist
 
 :cleanup
 popd >nul 2>&1

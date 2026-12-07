@@ -14,6 +14,8 @@ declare const __FACI_OCTAVE__:string;
 try{
  const fso=new ActiveXObject('Scripting.FileSystemObject'),shell=new ActiveXObject('WScript.Shell'),env=shell.Environment('PROCESS'),fs=createActiveXFilePort();
  const args:string[]=[];for(let i=0;i<WScript.Arguments.length;i++)args.push(String(WScript.Arguments.Item(i)));
+ // Only the first positional argument is the manifest; the core still owns all flags.
+ const manifest=args.length&&args[0].charAt(0)!=='-'?String(fso.GetAbsolutePathName(args.shift())):'';
  const consoleHost=/cscript\.exe$/i.test(String(WScript.FullName));
  const log=(s:string)=>{if(consoleHost)WScript.StdOut.WriteLine(s);};
  const diagnostics=new StartupDiagnostics(consoleHost?'cscript':'wscript',args.indexOf('--profile')>=0||String(env.Item('FACI_PROFILE')||'')==='1',log);
@@ -28,7 +30,8 @@ try{
   fs,xml:createActiveXXmlPort(),resources,defaultAssets:assets,
   absolute(p){return String(fso.GetAbsolutePathName(p));},
   environment(n){return String(env.Item(n)||'');},
-  prepareHttp:prepareRegFreeHttp,cancelHttpPreparation:cancelRegFreeHttpPreparation,serve:serveRegFreeHttp,log,diagnostics,
+  prepareHttp(port,diag){prepareRegFreeHttp(manifest,port,diag);},cancelHttpPreparation:cancelRegFreeHttpPreparation,
+  serve(port,handle,ready,stop,diag){serveRegFreeHttp(manifest,port,handle,ready,stop,diag);},log,diagnostics,
   open(url){shell.Run('rundll32.exe url.dll,FileProtocolHandler '+url,1,false);}
  });
  if(consoleHost)log(output);else if(args.indexOf('--check')>=0||args.indexOf('--sync-notes')>=0)WScript.Echo(output);

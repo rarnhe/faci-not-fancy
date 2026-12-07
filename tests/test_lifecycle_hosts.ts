@@ -35,7 +35,7 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
  delete env.FACI_NO_BROWSER;if(mode!=='node')delete env.FACI_ASSETS;
  let exe:string,args:string[];
  if(mode==='node'){exe=process.execPath;args=[join(ROOT,'src','hosts','node.ts')];}
- else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_cscript.js');copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);args=['//B','//E:JScript',script];}
+ else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_cscript.js');copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);for(const file of ['WshHttpServer.dll','WshHttpServer.manifest'])copyFileSync(join(DIST,file),join(root,file));args=['//B','//E:JScript',script,join(root,'WshHttpServer.manifest')];}
  else{exe='/usr/bin/osascript';const script=join(root,'FACInotFancy_'+mode+'.js');copyFileSync(join(DIST,'FACInotFancy_'+mode+'.js'),script);args=['-l','JavaScript',script];}
  const child=spawn(exe,[...args,'--no-open'],{cwd:ROOT,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
  let output='';

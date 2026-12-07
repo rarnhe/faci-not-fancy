@@ -9,4 +9,4 @@ Builds do not copy, clean or overwrite actual XLSX, SVG, CSV or JSON user files.
 Original XLSX is never served by HTTP.
 
 index.html is the shared page; Node reads it directly. Both native releases embed its bytes and the two optional reference SVGs as Base64 at build time; missing SVGs produce a warning and stay unavailable. Native releases never read these three static resources from the runtime data directory.
-The build generates only FACInotFancy_osascript.js and FACInotFancy_cscript.js; existing legacy dist/assets and engineering data are not removed or copied.
+The build generates only FACInotFancy_osascript.js and FACInotFancy_cscript.js; Windows native DLL/manifest are built separately into dist; existing legacy dist/assets and engineering data are not removed or copied.
