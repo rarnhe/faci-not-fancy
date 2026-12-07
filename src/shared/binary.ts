@@ -110,9 +110,9 @@ export function profileCrc32Candidates(inputs:Bytes[],record:(name:string,elapse
   return (crc^0xffffffff)>>>0;
  };
  const algorithms:{name:string;run:(data:Bytes)=>number}[]=[
-  {name:'reference',run:crc32Reference},
+  {name:'slicing-by-1',run:crc32Reference},
   {name:'slicing-by-4',run:slicing4},
-  {name:'baseline',run:crc32},
+  {name:'slicing-by-8',run:crc32},
   {name:'unroll-by-8',run:unroll8}
  ];
  let totalBytes=0;for(const input of inputs)totalBytes+=input.length;

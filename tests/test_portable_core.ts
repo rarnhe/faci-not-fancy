@@ -103,7 +103,7 @@ test('CRC32 profile candidates match the standard baseline for empty, non-aligne
  const inputs=[[],[49,50,51,52,53,54,55,56,57],[1],[1,2,3,4,5,6,7],[0,255,17,34,51,68,85,102,119,136,153]];
  const records:{name:string;elapsed:number}[]=[],values:{name:string;value:number;unit:string}[]=[];
  profileCrc32Candidates(inputs,(name,elapsed)=>records.push({name,elapsed}),(name,value,unit)=>values.push({name,value,unit}));
- assert.deepEqual(records.map(x=>x.name),['zip.crc32.bench.xlsx.reference','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.baseline','zip.crc32.bench.xlsx.unroll-by-8']);
+ assert.deepEqual(records.map(x=>x.name),['zip.crc32.bench.xlsx.slicing-by-1','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.slicing-by-8','zip.crc32.bench.xlsx.unroll-by-8']);
  assert.ok(records.every(x=>x.elapsed>=0));
  assert.equal(values.find(x=>x.name==='zip.crc32.bench.xlsx.entries')?.value,inputs.length);
  assert.equal(values.find(x=>x.name==='zip.crc32.bench.xlsx.bytes')?.value,inputs.reduce((n,b)=>n+b.length,0));
