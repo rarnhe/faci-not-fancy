@@ -49,7 +49,7 @@ export function runHost(argv:string[],host:Host):string{
  }
  const listeningAt=Date.now();
  host.serve(port,app.handle,actual=>{
-  if(diagnostics)diagnostics.record('http.listen',Date.now()-listeningAt);
+  if(diagnostics){const elapsed=Date.now()-listeningAt;diagnostics.record('http.ready.total',elapsed);diagnostics.record('http.listen',elapsed);}
   lifecycle.start();
   const url='http://127.0.0.1:'+actual+'/viewer/index.html?rev='+app.state.revision;
   host.log(url);if(diagnostics)diagnostics.report();
