@@ -41,9 +41,9 @@ osascript -l JavaScript dist/FACInotFancy_osascript.js
 
 Windows：
 ```cmd
-cscript //nologo //E:JScript dist\FACInotFancy_cscript.js dist\WshHttpServer.manifest --profile
+cscript //nologo //E:JScript dist\FACInotFancy_cscript.js --profile
 ```
-原生发布：Windows 将 FACInotFancy_cscript.js 放在工程目录并在启动时明确指定 WshHttpServer.manifest（DLL 必须与清单同目录）；macOS 仍只需 FACInotFancy_osascript.js。脚本放在任意工程目录，与唯一 XLSX、机台数据文件夹同级。CSV 备注和 JSON 场景也写入该目录；不需要 assets 子目录或独立 index.html / PSD_base.svg / 1-3-Octave_base.svg。构建时从仓库根目录 assets 读取三份静态资源，Base64 内嵌并在运行时从内存返回原始字节。修改底图或 HTML 后须重新构建两个发布脚本；Node 仍直接读取文件。若构建时某张可选参考 SVG 缺失，会给出警告，该图不可用（不会读取运行目录的同名 SVG，也不会生成假底图）。工程 XLSX、测点 SVG/CSV 和备注/场景不会嵌入 JS。
+原生发布：Windows 将 FACInotFancy_cscript.js 放在工程目录启动时自动搜索脚本所在目录中的第一个 `.manifest` 文件（DLL 必须与清单同目录）；也可将清单路径作为第一个参数显式指定；macOS 仍只需 FACInotFancy_osascript.js。脚本放在任意工程目录，与唯一 XLSX、机台数据文件夹同级。CSV 备注和 JSON 场景也写入该目录；不需要 assets 子目录或独立 index.html / PSD_base.svg / 1-3-Octave_base.svg。构建时从仓库根目录 assets 读取三份静态资源，Base64 内嵌并在运行时从内存返回原始字节。修改底图或 HTML 后须重新构建两个发布脚本；Node 仍直接读取文件。若构建时某张可选参考 SVG 缺失，会给出警告，该图不可用（不会读取运行目录的同名 SVG，也不会生成假底图）。工程 XLSX、测点 SVG/CSV 和备注/场景不会嵌入 JS。
 
 ```text
 工程目录/
@@ -231,7 +231,7 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 npm test
 ```
 
-与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04、Windows 和 macOS / Node.js 24 运行（macOS 专测真实 JXA 及服务端，浏览器 WebGL 测试在 Windows/Ubuntu；Windows 真实 cscript）并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用原生 osascript 或 cscript 启动独立发布脚本（Windows 显式指定清单），验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
+与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04、Windows 和 macOS / Node.js 24 运行（macOS 专测真实 JXA 及服务端，浏览器 WebGL 测试在 Windows/Ubuntu；Windows 真实 cscript）并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用原生 osascript 或 cscript 启动独立发布脚本（Windows 自动搜索脚本目录中的清单，也覆盖显式指定清单），验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
 
 **真实 XLSX 内嵌图片与图元的相对位置，以及右侧两张 SVG 的叠加效果仍需要 Windows 浏览器视觉验证**，CI 无法代替实际资源检查。
 
