@@ -105,10 +105,12 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
     const readyWall=metric('http.ready.detect.wall'),readyEffective=metric('http.ready.detect');
     const readyWait=metric('http.ready.wait'),firstInstruction=metric('http.process.first_instruction');
     const bootstrap=metric('http.powershell.bootstrap'),startupTotal=metric('startup.total');
+    const correction=metric('http.ready.overlap.correction');
     assert.ok(prepareWall>=prepareElapsed,'diagnostic-only work must not inflate effective host preparation');
     assert.ok(Math.abs(readyWall-(prepareWall+readyWait))<=2,'wall readiness must equal host preparation wall time plus actual blocking wait');
     assert.ok(Math.abs(readyEffective-Math.max(prepareElapsed,firstInstruction+bootstrap))<=2,'effective readiness must follow the parallel critical path');
     assert.ok(readyWall>=readyEffective,'wall readiness must include or exceed the diagnostic-adjusted critical path');
+    assert.ok(Math.abs(correction-Math.max(0,readyEffective-(prepareElapsed+readyWait)))<=2,'startup correction must restore only child startup not already covered by host preparation and actual wait');
     assert.ok(startupTotal+2>=readyEffective,'startup.total must include the effective HTTP startup critical path');
    }
    const cat=await (await get('/viewer/cad-svg-catalog/0/2')).json();assert.equal(cat.time_descriptions[DATE],MANUAL);assert.ok(cat.pairs[DATE].X);
