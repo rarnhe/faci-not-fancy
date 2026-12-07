@@ -121,6 +121,6 @@ test('diagnostic-only CRC benchmark is excluded from startup total',()=>{
  diagnostics.measureDiagnostic(()=>{const until=Date.now()+25;while(Date.now()<until){};});
  diagnostics.measure('workspace.select',()=>17);
  diagnostics.report();
- const total=Number(/startup.total: (\\d+) ms/.exec(lines[0])?.[1]);
+ const total=Number(/startup.total: ([0-9]+) ms/.exec(lines[0])?.[1]);
  assert.ok(total<25,'diagnostic-only work must not inflate startup.total: '+lines.join('\\n'));
 });
