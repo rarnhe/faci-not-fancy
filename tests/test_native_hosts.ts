@@ -21,6 +21,14 @@ import {build} from 'esbuild';
 const DIST=fileURLToPath(new URL('../dist/',import.meta.url));
 const windows=process.platform==='win32',mac=process.platform==='darwin';
 const modes=windows?['cscript']:mac?['osascript']:[];
+test('adapter filenames are host-prefixed and legacy WSH support belongs to hosts',()=>{
+ const adapterNames=readdirSync(new URL('../src/adapters/',import.meta.url)).filter(name=>/\.(?:ts|js)$/.test(name));
+ assert.ok(adapterNames.every(name=>/^(?:activex|cocoa|node)-/.test(name)),'unexpected adapter filename: '+adapterNames.filter(name=>!/^(?:activex|cocoa|node)-/.test(name)).join(', '));
+ assert.ok(existsSync(new URL('../src/hosts/wsh-legacy.js',import.meta.url)));
+ assert.ok(!existsSync(new URL('../src/adapters/wsh-legacy.js',import.meta.url)));
+ assert.ok(existsSync(new URL('../src/adapters/node-xml.ts',import.meta.url)));
+ assert.ok(!existsSync(new URL('../src/adapters/dom-xml.ts',import.meta.url)));
+});
 const nativeEnv:NodeJS.ProcessEnv={...process.env,FACI_NO_BROWSER:'1',PORT:'0',PATH:windows?join(process.env.SystemRoot||'C:\\Windows','System32')+';'+(process.env.SystemRoot||'C:\\Windows'):'/usr/bin:/bin:/usr/sbin:/sbin',NODE_PATH:'',NODE_OPTIONS:''};
 delete nativeEnv.FACI_ASSETS;delete nativeEnv.FACI_NODE;
 for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD with no Node in PATH or sibling files',async()=>{
