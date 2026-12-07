@@ -23,6 +23,9 @@ struct ReceivedRequest {
     std::wstring query;
     std::wstring rawUrl;
     std::wstring contentType;
+    std::wstring host;
+    std::wstring origin;
+    std::wstring cadGeneration;
     std::string bodyBytes;
 };
 
@@ -55,7 +58,8 @@ public:
         USHORT statusCode,
         const std::string& bodyUtf8,
         const std::string& contentType,
-        const std::string& allowHeader = {}
+        const std::string& allowHeader = {},
+        const std::string& additionalHeaders = {}
     );
 
     bool SendFileResponse(
