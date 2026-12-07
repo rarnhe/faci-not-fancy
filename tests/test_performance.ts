@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import {performance} from 'node:perf_hooks';
 import {join} from 'node:path';
-import {base64,utf8,unbase64,utf8Text,crc32} from '../src/shared/binary.ts';
+import {base64,utf8,unbase64,utf8Text,crc32,sliceBytes} from '../src/shared/binary.ts';
 import {deflateRawSync} from 'node:zlib';
 import {unzipPackage} from '../src/shared/zip.ts';
 import {createLazyBrowserResources} from '../src/shared/lazy-resources.ts';
@@ -94,4 +95,23 @@ test('ZIP profiling separates directory, member read, inflate, decode, CRC and b
  assert.equal(value('zip.bytes.uncompressed')?.elapsed,Buffer.byteLength(content));
  assert.equal(value('zip.bytes.compressed')?.unit,'bytes');
  assert.equal(value('zip.bytes.uncompressed')?.unit,'bytes');
+});
+
+test('byte-slice strategy benchmark compares legacy loop, Array.slice and TypedArray.subarray',()=>{
+ const size=512*1024,loops=12,start=4096,end=start+size;
+ const legacy=Array.from({length:size+8192},(_,i)=>i&255);
+ const typed=Uint8Array.from(legacy);
+ const measure=(work:()=>number)=>{const before=performance.now();let checksum=0;for(let i=0;i<loops;i++)checksum+=work();return {ms:Number((performance.now()-before).toFixed(3)),checksum};};
+ const manual=measure(()=>{const out=new Array<number>(size);for(let i=0;i<size;i++)out[i]=legacy[start+i];return out[0]+out[out.length-1]+out.length;});
+ const arraySlice=measure(()=>{const out=legacy.slice(start,end);return out[0]+out[out.length-1]+out.length;});
+ const typedSubarray=measure(()=>{const out=typed.subarray(start,end);return out[0]+out[out.length-1]+out.length;});
+ const typedSlice=measure(()=>{const out=typed.slice(start,end);return out[0]+out[out.length-1]+out.length;});
+ const actualArray=measure(()=>{const out=sliceBytes(legacy,start,end);return out[0]+out[out.length-1]+out.length;});
+ const actualTyped=measure(()=>{const out=sliceBytes(typed,start,end);return out[0]+out[out.length-1]+out.length;});
+ assert.equal(manual.checksum,arraySlice.checksum);
+ assert.equal(arraySlice.checksum,typedSubarray.checksum);
+ assert.equal(typedSubarray.checksum,typedSlice.checksum);
+ assert.equal(actualArray.checksum,arraySlice.checksum);
+ assert.equal(actualTyped.checksum,typedSubarray.checksum);
+ console.log('[FACI BENCH] byte slice ('+size+' bytes x '+loops+' iterations): manual-array='+manual.ms+' ms; Array.slice='+arraySlice.ms+' ms; Uint8Array.subarray='+typedSubarray.ms+' ms; Uint8Array.slice='+typedSlice.ms+' ms; sliceBytes(array)='+actualArray.ms+' ms; sliceBytes(typed)='+actualTyped.ms+' ms');
 });
