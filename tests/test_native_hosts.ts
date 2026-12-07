@@ -36,11 +36,12 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
  mkdirSync(assets,{recursive:true});mkdirSync(outside);
  const name='FACInotFancy_'+mode+'.js',script=join(release,name);
  const outputDir=join(root,'fixture-build');await buildEmbeddedFixture(outputDir);copyFileSync(join(outputDir,name),script);
+ if(windows)for(const comFile of ['WshHttpServer.dll','WshHttpServer.manifest'])copyFileSync(join(outputDir,comFile),join(release,comFile));
  prepare(assets);
  const workbook=gifWorkbook(true,true),xlsx=join(assets,'drawing.xlsx');writeFileSync(xlsx,workbook);
  const notePath=join(assets,'drawing.csv'),svg='<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="white"/></svg>';
  writeFileSync(join(assets,'Z_MACHINE','Z_MACHINE_'+DATE+'_+X_PSD.csv'),'x,y\n1,2\n');
- assert.deepEqual(readdirSync(release).sort(),['drawing.xlsx','A_MACHINE','Z_MACHINE',name].sort());
+ assert.deepEqual(readdirSync(release).sort(),['drawing.xlsx','A_MACHINE','Z_MACHINE',name,...(windows?['WshHttpServer.dll','WshHttpServer.manifest']:[])].sort());
  const executable=windows?join(process.env.SystemRoot||'C:\\Windows','System32','cscript.exe'):'/usr/bin/osascript';
  const args=windows?['//nologo','//E:JScript',script]:['-l','JavaScript',script];
  const run=(...extra:string[])=>{const r=spawnSync(executable,[...args,...extra],{env:nativeEnv,cwd:outside,encoding:'utf8',timeout:60000,windowsHide:true});assert.ifError(r.error);assert.equal(r.status,0,JSON.stringify({stdout:r.stdout,stderr:r.stderr}));assert.match(r.stdout+r.stderr,/OK/);};
@@ -91,27 +92,14 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
     console.log(mode+' embedded static resources match build inputs byte-for-byte; same-directory data without assets: PASS');
    }
    assert.equal(await (await get('/viewer/cad_viewer.js')).text(),resources.script);
-   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen','http.ready.total','resource.html.decode','resource.psd_svg.decode','resource.octave_svg.decode','resource.browser_js.decode',...(windows?['http.process.launch','http.process.first_instruction','http.prepare.wall','http.prepare.elapsed','http.ready.detect.wall','http.ready.detect','http.ready.wait','http.ready.overlap.correction','http.ready.handshake.read','http.ready.polls','http.powershell.bootstrap','http.listener.create','http.public.construct','http.public.start','http.control.construct','http.control.start']:[]),...['zip.crc32.bench.rounds','zip.crc32.bench.xlsx.entries','zip.crc32.bench.xlsx.bytes','zip.crc32.bench.xlsx.baseline','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.slicing-by-8','zip.crc32.bench.xlsx.unroll-by-8']];
+   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen','http.ready.total','resource.html.decode','resource.psd_svg.decode','resource.octave_svg.decode','resource.browser_js.decode',...(windows?['http.com.activation','http.http_sys.bind']:[]),...['zip.crc32.bench.rounds','zip.crc32.bench.xlsx.entries','zip.crc32.bench.xlsx.bytes','zip.crc32.bench.xlsx.baseline','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.slicing-by-8','zip.crc32.bench.xlsx.unroll-by-8']];
    const profileDeadline=Date.now()+30000;
    while(Date.now()<profileDeadline&&!phases.every(phase=>output.includes('[FACI PERF] '+profileHost+' '+phase+':')))await delay(25);
    for(const phase of phases)assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);
    if(windows){
-    const metric=(name:string)=>{
-     const line=output.split('\n').find(value=>value.startsWith('[FACI PERF] cscript '+name+': '));
-     assert.ok(line,'missing numeric HTTP metric '+name);
-     return Number(line!.slice(('[FACI PERF] cscript '+name+': ').length).split(' ')[0]);
-    };
-    const prepareWall=metric('http.prepare.wall'),prepareElapsed=metric('http.prepare.elapsed');
-    const readyWall=metric('http.ready.detect.wall'),readyEffective=metric('http.ready.detect');
-    const readyWait=metric('http.ready.wait'),firstInstruction=metric('http.process.first_instruction');
-    const bootstrap=metric('http.powershell.bootstrap'),startupTotal=metric('startup.total');
-    const correction=metric('http.ready.overlap.correction');
-    assert.ok(prepareWall>=prepareElapsed,'diagnostic-only work must not inflate effective host preparation');
-    assert.ok(Math.abs(readyWall-(prepareWall+readyWait))<=2,'wall readiness must equal host preparation wall time plus actual blocking wait');
-    assert.ok(Math.abs(readyEffective-Math.max(prepareElapsed,firstInstruction+bootstrap))<=2,'effective readiness must follow the parallel critical path');
-    assert.ok(readyWall>=readyEffective,'wall readiness must include or exceed the diagnostic-adjusted critical path');
-    assert.ok(Math.abs(correction-Math.max(0,readyEffective-(prepareElapsed+readyWait)))<=2,'startup correction must restore only child startup not already covered by host preparation and actual wait');
-    assert.ok(startupTotal+2>=readyEffective,'startup.total must include the effective HTTP startup critical path');
+    assert.ok(!output.includes('http.powershell.bootstrap'),'native HTTP profile must not report legacy PowerShell startup');
+    assert.ok(output.includes('[FACI PERF] cscript http.com.activation:'));
+    assert.ok(output.includes('[FACI PERF] cscript http.http_sys.bind:'));
    }
    const cat=await (await get('/viewer/cad-svg-catalog/0/2')).json();assert.equal(cat.time_descriptions[DATE],MANUAL);assert.ok(cat.pairs[DATE].X);
    assert.equal(await (await get(cat.pairs[DATE].X.psd)).text(),'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
@@ -128,7 +116,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    const update=second.slice();update[2].note='原生 HTTP 备注';writeFileSync(notePath,serializeNotes(update));
    assert.equal((await (await get('/viewer/cad-svg-catalog/0/2')).json()).time_descriptions[DATE],'原生 HTTP 备注');
    assert.deepEqual(readFileSync(xlsx),workbook);assert.deepEqual(readdirSync(outside),[]);
-   assert.deepEqual(readdirSync(release).sort(),[name,'A_MACHINE','Z_MACHINE','drawing.xlsx','drawing.csv','drawing.json'].sort());
+   assert.deepEqual(readdirSync(release).sort(),[name,'A_MACHINE','Z_MACHINE','drawing.xlsx','drawing.csv','drawing.json',...(windows?['WshHttpServer.dll','WshHttpServer.manifest']:[])].sort());
    // Actual WebGL browser connected directly to the native Windows service.
    if(windows){
     const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
