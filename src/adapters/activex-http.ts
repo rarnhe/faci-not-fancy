@@ -36,10 +36,8 @@ export function cancelActiveXHttpPreparation(){
 }
 export function serveActiveXHttp(port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:{record(name:string,elapsed:number):void}){
  const prepared=preparedTransport;preparedTransport=null;
- const shell=prepared?prepared.shell:new ActiveXObject('WScript.Shell'),fso=prepared?prepared.fso:new ActiveXObject('Scripting.FileSystemObject');
- let dir=prepared?prepared.dir:'';
- if(!dir){const temp=String(fso.GetSpecialFolder(2).Path);for(let i=0;i<20;i++){const candidate=String(fso.BuildPath(temp,'faci-http-'+fso.GetTempName()));try{fso.CreateFolder(candidate);dir=candidate;break;}catch(e){}}}
- if(!dir)throw Error('Cannot create Windows transport rendezvous');
+ const active=prepared||launchTransport(port);
+ const shell=active.shell,fso=active.fso,dir=active.dir;
  const readText=(path:string)=>{const s=new ActiveXObject('ADODB.Stream');s.Type=2;s.Charset='utf-8';s.Open();try{s.LoadFromFile(path);return String(s.ReadText(-1));}finally{s.Close();}};
  const readyPath=String(fso.BuildPath(dir,'ready.json')),errorPath=String(fso.BuildPath(dir,'error.txt'));
  let control=0,token='';
@@ -55,8 +53,8 @@ export function serveActiveXHttp(port:number,handler:HttpHandler,ready:(port:num
   return {status:Number(http.Status),body:String(http.ResponseText)};
  };
  try{
-  let processStart=prepared?prepared.processStart:0,launchReturned=prepared?prepared.launchReturned:0;
-  if(!prepared){const p=launchTransport(port);processStart=p.processStart;launchReturned=p.launchReturned;}
+  const processStart=active.processStart,launchReturned=active.launchReturned;
+  if(diagnostics&&!prepared)diagnostics.record('http.process.launch',launchReturned-processStart);
   const deadline=Date.now()+30000,readyWaitStarted=Date.now();
   let readyPolls=0;
   while(!fso.FileExists(readyPath)){
