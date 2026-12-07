@@ -83,7 +83,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
     console.log(mode+' embedded static resources match build inputs byte-for-byte; same-directory data without assets: PASS');
    }
    assert.equal(await (await get('/viewer/cad_viewer.js')).text(),resources.script);
-   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','xlsx.read','zip.unpack','xlsx.parse','notes.sync','http.listen','http.ready.total','resource.html.decode','resource.psd_svg.decode','resource.octave_svg.decode','resource.browser_js.decode',...(windows?['http.process.launch','http.ready.detect','http.ready.handshake.read','http.powershell.bootstrap','http.listener.create']:[])];
+   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','xlsx.read','zip.unpack','xlsx.parse','notes.sync','http.listen','http.ready.total','resource.html.decode','resource.psd_svg.decode','resource.octave_svg.decode','resource.browser_js.decode',...(windows?['http.process.launch','http.ready.detect','http.ready.handshake.read','http.ready.polls','http.powershell.bootstrap','http.listener.create','http.public.construct','http.public.start','http.control.construct','http.control.start']:[])];
    const profileDeadline=Date.now()+3000;
    while(Date.now()<profileDeadline&&!phases.every(phase=>output.includes('[FACI PERF] '+profileHost+' '+phase+':')))await delay(25);
    for(const phase of phases)assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);
@@ -132,6 +132,7 @@ test('Windows double-click host uses hidden Run/WinHTTP and releases the transpo
  assert.match(source,/WinHttp\.WinHttpRequest\.5\.1/);
  assert.ok(!source.includes('Get-CimInstance'),'HTTP helper must not issue a WMI/CIM startup query');
  assert.ok(source.includes('powershell_bootstrap_ms'),'HTTP helper must publish PowerShell startup timing');
+ for(const field of ['public_construct_ms','public_start_ms','control_construct_ms','control_start_ms'])assert.ok(source.includes(field),'HTTP helper must publish '+field);
  assert.match(source,/\.Run\(\s*[^,]+,\s*0\s*,\s*false\s*\)/);
  assert.ok(source.includes('-WindowStyle Hidden'));
  const exe=join(process.env.SystemRoot||'C:\\Windows','System32','wscript.exe');
