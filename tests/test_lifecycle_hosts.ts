@@ -47,7 +47,7 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
     try{const response=await fetch('http://127.0.0.1:'+nativePort+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(800)});
      if(response.status===200)return nativePort;
     }catch{}
-   }else{const match=output.match(/http:\\/\\/127\\.0\\.0\\.1:(\\d+)\\/viewer\\/index\\.html/);if(match)return Number(match[1]);}
+   }else{const match=output.match(new RegExp('http://127[.]0[.]0[.]1:([0-9]+)/viewer/index[.]html'));if(match)return Number(match[1]);}
   },35000,'host not ready: '+mode);
   const base='http://127.0.0.1:'+port;
   const ping=async()=>{const r=await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(10000)});assert.equal(r.status,200);};
