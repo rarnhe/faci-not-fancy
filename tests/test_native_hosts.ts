@@ -97,7 +97,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    for(const phase of phases)assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);
    if(windows){
     const metric=(name:string)=>{
-     const line=output.split('\\n').find(value=>value.startsWith('[FACI PERF] cscript '+name+': '));
+     const line=output.split('\n').find(value=>value.startsWith('[FACI PERF] cscript '+name+': '));
      assert.ok(line,'missing numeric HTTP metric '+name);
      return Number(line!.slice(('[FACI PERF] cscript '+name+': ').length).split(' ')[0]);
     };
