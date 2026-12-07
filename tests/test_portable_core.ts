@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
 import {deflateRawSync,constants} from 'node:zlib';
-import {utf8,utf8Text,base64,unbase64,sha256} from '../src/shared/binary.ts';
+import {utf8,utf8Text,base64,unbase64,sha256,sliceBytes,crc32} from '../src/shared/binary.ts';
 import {inflateRaw,unzipPackage} from '../src/shared/zip.ts';
 import {exactAdd,exactSub,exactMul,roundRatio} from '../src/shared/exact-integer.ts';
 import {parsePackage} from '../src/core/xlsx_spatial.ts';
@@ -10,6 +10,24 @@ import {createNodeXmlPort} from '../src/adapters/node-xml.ts';
 import {parseHttpRequest,readHttpRequest,wireResponse} from '../src/shared/http-wire.ts';
 import {json} from '../src/core/application.ts';
 import {gifWorkbook,zip} from './gif_workbook_fixture.ts';
+test('sliceBytes uses zero-copy Uint8Array views and native Array.slice copies',()=>{
+ const typed=new Uint8Array([10,20,30,40,50]),view=sliceBytes(typed,1,4);
+ assert.ok(view instanceof Uint8Array);
+ assert.deepEqual(Array.from(view),[20,30,40]);
+ assert.equal(view.buffer,typed.buffer,'typed-array slicing should share the source buffer');
+ assert.equal(view.byteOffset,typed.byteOffset+1);
+ view[0]=21;assert.equal(typed[1],21,'typed-array result is a view');
+ const legacy=[10,20,30,40,50],copy=sliceBytes(legacy,1,4) as number[];
+ assert.deepEqual(copy,[20,30,40]);
+ copy[0]=99;assert.equal(legacy[1],20,'classic JScript Array.slice result must be an independent copy');
+ assert.deepEqual(sliceBytes(legacy,2,2),[]);
+ assert.deepEqual(sliceBytes(typed,5,5),new Uint8Array(0));
+ assert.throws(()=>sliceBytes(legacy,-1,2),/Byte range/);
+ assert.throws(()=>sliceBytes(legacy,3,2),/Byte range/);
+ assert.throws(()=>sliceBytes(legacy,0,6),/Byte range/);
+ assert.equal(crc32(utf8('123456789')),0xcbf43926,'CRC32 remains standard after changing byte slicing');
+ assert.equal(crc32([49,50,51,52,53,54,55,56,57]),0xcbf43926);
+});
 test('portable byte codecs and SHA256 match native Node reference',()=>{
  for(const text of ['', '中文,😀\r\n\ufeff','\u0000\u007f\u0080\u0800𐐷']){
   assert.deepEqual(Buffer.from(utf8(text)),Buffer.from(text));assert.equal(utf8Text(utf8(text)),text);
