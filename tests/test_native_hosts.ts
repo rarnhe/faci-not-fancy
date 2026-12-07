@@ -13,7 +13,7 @@ import {DATE,EARLIER,MANUAL,pair,prepare} from './notes_fixture.ts';
 import {gifWorkbook,loopingGif} from './gif_workbook_fixture.ts';
 import {createCoreApplication} from '../src/core/application.ts';
 import {createNodeFilePort} from '../src/adapters/node-fs.ts';
-import {createDomXmlPort} from '../src/adapters/dom-xml.ts';
+import {createDomXmlPort} from '../src/adapters/node-xml.ts';
 import {buildBrowserResources} from '../build.ts';
 import {PSD_FIXTURE,OCTAVE_FIXTURE,buildEmbeddedFixture} from './embedded_fixture.ts';
 import {chromium} from 'playwright';
