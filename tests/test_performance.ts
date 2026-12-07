@@ -115,3 +115,12 @@ test('byte-slice strategy benchmark compares legacy loop, Array.slice and TypedA
  assert.equal(actualTyped.checksum,typedSubarray.checksum);
  console.log('[FACI BENCH] byte slice ('+size+' bytes x '+loops+' iterations): manual-array='+manual.ms+' ms; Array.slice='+arraySlice.ms+' ms; Uint8Array.subarray='+typedSubarray.ms+' ms; Uint8Array.slice='+typedSlice.ms+' ms; sliceBytes(array)='+actualArray.ms+' ms; sliceBytes(typed)='+actualTyped.ms+' ms');
 });
+
+test('diagnostic-only CRC benchmark is excluded from startup total',()=>{
+ const lines:string[]=[],diagnostics=new StartupDiagnostics('Node',true,line=>lines.push(line));
+ diagnostics.measureDiagnostic(()=>{const until=Date.now()+25;while(Date.now()<until){};});
+ diagnostics.measure('workspace.select',()=>17);
+ diagnostics.report();
+ const total=Number(/startup.total: (\\d+) ms/.exec(lines[0])?.[1]);
+ assert.ok(total<25,'diagnostic-only work must not inflate startup.total: '+lines.join('\\n'));
+});
