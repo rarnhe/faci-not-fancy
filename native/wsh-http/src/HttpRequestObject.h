@@ -50,7 +50,11 @@ private:
         kDispIdBodyLength = 7,
         kDispIdResponded = 8,
         kDispIdSendText = 9,
-        kDispIdSendFile = 10
+        kDispIdSendFile = 10,
+        kDispIdHost = 11,
+        kDispIdOrigin = 12,
+        kDispIdCadGeneration = 13,
+        kDispIdSendBase64 = 14
     };
 
     std::atomic<ULONG> refCount_{ 1 };
