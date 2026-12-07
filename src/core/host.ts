@@ -54,6 +54,6 @@ export function runHost(argv:string[],host:Host):string{
   const url='http://127.0.0.1:'+actual+'/viewer/index.html?rev='+app.state.revision;
   host.log(url);if(diagnostics)diagnostics.report();
   if(!noBrowser&&!noOpen)host.open(url);
- },()=>lifecycle.shouldStop());
+ },()=>lifecycle.shouldStop(),diagnostics);
  return 'OK';
 }
