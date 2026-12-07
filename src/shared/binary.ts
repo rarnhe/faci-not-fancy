@@ -52,10 +52,31 @@ export function sliceBytes(data:Bytes,start:number,end:number):Bytes{
   return data.subarray(start,end);
  return (data as number[]).slice(start,end);
 }
-const crcTable:number[]=[];
-for(let i=0;i<256;i++){let c=i;for(let j=0;j<8;j++)c=c>>>1^((c&1)?0xedb88320:0);crcTable.push(c);}
+const crcTables:number[][]=[];
+for(let k=0;k<8;k++){
+ const table:number[]=[];
+ for(let i=0;i<256;i++){
+  let value=i;
+  if(k===0){for(let bit=0;bit<8;bit++)value=value>>>1^((value&1)?0xedb88320:0);}
+  else{value=crcTables[k-1][i];value=value>>>8^crcTables[0][value&255];}
+  table.push(value);
+ }
+ crcTables.push(table);
+}
+function crc32Reference(data:Bytes):number{
+ const table=crcTables[0];let crc=0xffffffff;
+ for(let i=0;i<data.length;i++)crc=crc>>>8^table[(crc^data[i])&255];
+ return (crc^0xffffffff)>>>0;
+}
+/** Production CRC32: IEEE 802.3 / ZIP CRC-32, processed eight bytes per iteration. */
 export function crc32(data:Bytes):number{
- let crc=0xffffffff;for(let i=0;i<data.length;i++)crc=crc>>>8^crcTable[(crc^data[i])&255];
+ const t0=crcTables[0],t1=crcTables[1],t2=crcTables[2],t3=crcTables[3],t4=crcTables[4],t5=crcTables[5],t6=crcTables[6],t7=crcTables[7];
+ let crc=0xffffffff,i=0;
+ for(;i+8<=data.length;i+=8){
+  crc^=data[i]|data[i+1]<<8|data[i+2]<<16|data[i+3]<<24;
+  crc=t7[crc&255]^t6[(crc>>>8)&255]^t5[(crc>>>16)&255]^t4[crc>>>24]^t3[data[i+4]]^t2[data[i+5]]^t1[data[i+6]]^t0[data[i+7]];
+ }
+ for(;i<data.length;i++)crc=crc>>>8^t0[(crc^data[i])&255];
  return (crc^0xffffffff)>>>0;
 }
 
@@ -64,20 +85,8 @@ export function crc32(data:Bytes):number{
  * crc32(); candidates are never selected or used for validation.
  */
 export function profileCrc32Candidates(inputs:Bytes[],record:(name:string,elapsed:number)=>void,recordValue:(name:string,value:number,unit:string)=>void):void{
- const tables:number[][]=[];
- for(let k=0;k<8;k++){
-  const table:number[]=[];
-  for(let i=0;i<256;i++){
-   let value=i;
-   if(k===0){for(let bit=0;bit<8;bit++)value=value>>>1^((value&1)?0xedb88320:0);}
-   else{value=tables[k-1][i];value=value>>>8^tables[0][value&255];}
-   table.push(value);
-  }
-  tables.push(table);
- }
- const t0=tables[0],t1=tables[1],t2=tables[2],t3=tables[3],t4=tables[4],t5=tables[5],t6=tables[6],t7=tables[7];
  const slicing4=(data:Bytes):number=>{
-  let crc=0xffffffff,i=0;
+  const t0=crcTables[0],t1=crcTables[1],t2=crcTables[2],t3=crcTables[3];let crc=0xffffffff,i=0;
   for(;i+4<=data.length;i+=4){
    crc^=data[i]|data[i+1]<<8|data[i+2]<<16|data[i+3]<<24;
    crc=t3[crc&255]^t2[(crc>>>8)&255]^t1[(crc>>>16)&255]^t0[crc>>>24];
@@ -85,17 +94,8 @@ export function profileCrc32Candidates(inputs:Bytes[],record:(name:string,elapse
   for(;i<data.length;i++)crc=crc>>>8^t0[(crc^data[i])&255];
   return (crc^0xffffffff)>>>0;
  };
- const slicing8=(data:Bytes):number=>{
-  let crc=0xffffffff,i=0;
-  for(;i+8<=data.length;i+=8){
-   crc^=data[i]|data[i+1]<<8|data[i+2]<<16|data[i+3]<<24;
-   crc=t7[crc&255]^t6[(crc>>>8)&255]^t5[(crc>>>16)&255]^t4[crc>>>24]^t3[data[i+4]]^t2[data[i+5]]^t1[data[i+6]]^t0[data[i+7]];
-  }
-  for(;i<data.length;i++)crc=crc>>>8^t0[(crc^data[i])&255];
-  return (crc^0xffffffff)>>>0;
- };
  const unroll8=(data:Bytes):number=>{
-  let crc=0xffffffff,i=0;
+  const t0=crcTables[0];let crc=0xffffffff,i=0;
   for(;i+8<=data.length;i+=8){
    crc=crc>>>8^t0[(crc^data[i])&255];
    crc=crc>>>8^t0[(crc^data[i+1])&255];
@@ -110,21 +110,16 @@ export function profileCrc32Candidates(inputs:Bytes[],record:(name:string,elapse
   return (crc^0xffffffff)>>>0;
  };
  const algorithms:{name:string;run:(data:Bytes)=>number}[]=[
-  {name:'baseline',run:crc32},
+  {name:'baseline',run:crc32Reference},
   {name:'slicing-by-4',run:slicing4},
-  {name:'slicing-by-8',run:slicing8},
+  {name:'slicing-by-8',run:crc32},
   {name:'unroll-by-8',run:unroll8}
  ];
- let totalBytes=0;
- for(const input of inputs)totalBytes+=input.length;
- const expected:number[]=[];
- for(let i=0;i<inputs.length;i++)expected[i]=crc32(inputs[i]);
- const reference=()=>{let value=0;for(let i=0;i<expected.length;i++)value=(value^expected[i])>>>0;return value;};
- const expectedCombined=reference();
- // Verify every candidate before collecting timings.
+ let totalBytes=0;for(const input of inputs)totalBytes+=input.length;
+ const expected:number[]=[];for(let i=0;i<inputs.length;i++)expected[i]=crc32Reference(inputs[i]);
+ let expectedCombined=0;for(let i=0;i<expected.length;i++)expectedCombined=(expectedCombined^expected[i])>>>0;
  for(const algorithm of algorithms){
-  let value=0;
-  for(let i=0;i<inputs.length;i++)value=(value^algorithm.run(inputs[i]))>>>0;
+  let value=0;for(let i=0;i<inputs.length;i++)value=(value^algorithm.run(inputs[i]))>>>0;
   if(value!==expectedCombined)throw Error('CRC32 profile correctness mismatch: '+algorithm.name);
  }
  const rounds=3,timings:number[][]=[[],[],[],[]];
@@ -133,8 +128,7 @@ export function profileCrc32Candidates(inputs:Bytes[],record:(name:string,elapse
  recordValue('zip.crc32.bench.xlsx.bytes',totalBytes,'bytes');
  for(let round=0;round<rounds;round++){
   for(let slot=0;slot<algorithms.length;slot++){
-   const index=(slot+round)%algorithms.length,algorithm=algorithms[index];
-   const started=Date.now();let value=0;
+   const index=(slot+round)%algorithms.length,algorithm=algorithms[index],started=Date.now();let value=0;
    for(let i=0;i<inputs.length;i++)value=(value^algorithm.run(inputs[i]))>>>0;
    const elapsed=Date.now()-started;
    if(value!==expectedCombined)throw Error('CRC32 profile result changed during benchmark: '+algorithm.name);
