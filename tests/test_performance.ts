@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {base64,utf8,unbase64,utf8Text} from '../src/shared/binary.ts';
+import {base64,utf8,unbase64,utf8Text,crc32} from '../src/shared/binary.ts';
+import {deflateRawSync} from 'node:zlib';
+import {unzipPackage} from '../src/shared/zip.ts';
 import {createLazyBrowserResources} from '../src/shared/lazy-resources.ts';
 import {StartupDiagnostics} from '../src/shared/performance.ts';
 import {createCoreApplication} from '../src/core/application.ts';
@@ -68,4 +70,28 @@ test('Node startup profile reports XLSX read, ZIP, parse, notes and HTTP-ready s
   for(const phase of ['arguments.parse','workspace.select','xlsx.read','zip.unpack','xlsx.parse','notes.sync','http.listen'])
    assert.ok(lines.some(line=>line.includes(' '+phase+':')),phase+' missing from '+lines.join('\n'));
  }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+function zipFixture(name:string,content:string){
+ const filename=Buffer.from(name,'utf8'),raw=Buffer.from(content,'utf8'),packed=deflateRawSync(raw),crc=crc32(raw);
+ const u16=(b:Buffer,p:number,v:number)=>b.writeUInt16LE(v,p),u32=(b:Buffer,p:number,v:number)=>b.writeUInt32LE(v>>>0,p);
+ const local=Buffer.alloc(30+filename.length+packed.length);u32(local,0,0x04034b50);u16(local,4,20);u16(local,6,0);u16(local,8,8);u32(local,14,crc);u32(local,18,packed.length);u32(local,22,raw.length);u16(local,26,filename.length);filename.copy(local,30);packed.copy(local,30+filename.length);
+ const central=Buffer.alloc(46+filename.length);u32(central,0,0x02014b50);u16(central,4,20);u16(central,6,20);u16(central,10,8);u32(central,16,crc);u32(central,20,packed.length);u32(central,24,raw.length);u16(central,28,filename.length);u32(central,42,0);filename.copy(central,46);
+ const end=Buffer.alloc(22);u32(end,0,0x06054b50);u16(end,8,1);u16(end,10,1);u32(end,12,central.length);u32(end,16,local.length);
+ return Buffer.concat([local,central,end]);
+}
+test('ZIP profiling separates directory, member read, inflate, decode, CRC and byte counters',()=>{
+ const name='xl/worksheets/sheet1.xml',content='<worksheet><sheetData><row r="1"/></sheetData></worksheet>',archive=zipFixture(name,content);
+ const lines:{name:string;elapsed:number;unit?:string}[]=[];
+ const profile={record(name:string,elapsed:number){lines.push({name,elapsed,unit:'ms'});},recordValue(name:string,value:number,unit:string){lines.push({name,elapsed:value,unit});}};
+ const entries=unzipPackage(archive,profile);
+ assert.equal(utf8Text(entries.get(name)!),content);
+ const value=(key:string)=>lines.find(x=>x.name===key);
+ for(const key of ['zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed'])assert.ok(value(key),key+' missing');
+ assert.equal(value('zip.entry.count')?.elapsed,1);
+ assert.equal(value('zip.entry.count')?.unit,'entries');
+ assert.equal(value('zip.bytes.compressed')?.elapsed,deflateRawSync(Buffer.from(content)).length);
+ assert.equal(value('zip.bytes.uncompressed')?.elapsed,Buffer.byteLength(content));
+ assert.equal(value('zip.bytes.compressed')?.unit,'bytes');
+ assert.equal(value('zip.bytes.uncompressed')?.unit,'bytes');
 });
