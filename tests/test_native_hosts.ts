@@ -136,59 +136,51 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
 });
 if(!modes.length)test('native runtime test requires Windows or macOS',{skip:true},()=>{});
 
-test('Windows double-click host uses hidden Run/WinHTTP and releases the transport when the host exits',{skip:!windows,timeout:90000},async()=>{
- const root=mkdtempSync(join(tmpdir(),'faci-hidden-')),temp=join(root,'tmp');
- mkdirSync(temp);
+test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP.sys port without PowerShell',{skip:!windows,timeout:90000},async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-regfree-'));
  const script=join(root,'FACInotFancy_cscript.js');
  copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);
+ for(const name of ['WshHttpServer.dll','WshHttpServer.manifest'])copyFileSync(join(DIST,name),join(root,name));
  const source=readFileSync(script,'ascii');
- assert.ok(!/\.Exec\s*\(|\[['"]Exec['"]\]\s*\(/.test(source),'host must not call WshShell.Exec');
- assert.match(source,/WinHttp\.WinHttpRequest\.5\.1/);
- assert.ok(!source.includes('Get-CimInstance'),'HTTP helper must not issue a WMI/CIM startup query');
- assert.ok(source.includes('powershell_bootstrap_ms'),'HTTP helper must publish PowerShell startup timing');
- for(const field of ['public_construct_ms','public_start_ms','control_construct_ms','control_start_ms'])assert.ok(source.includes(field),'HTTP helper must publish '+field);
- assert.match(source,/\.Run\(\s*[^,]+,\s*0\s*,\s*false\s*\)/);
- assert.ok(source.includes('-WindowStyle Hidden'));
- const exe=join(process.env.SystemRoot||'C:\\Windows','System32','wscript.exe');
+ assert.match(source,/Microsoft\\.Windows\\.ActCtx/);
+ assert.match(source,/WshHttpServer\\.Server/);
+ assert.match(source,/SendBase64/);
+ assert.doesNotMatch(source,/powershell\\.exe|WinHttp\\.WinHttpRequest|http\\.powershell\\.bootstrap/);
+ const executable=join(process.env.SystemRoot||'C:\\\\Windows','System32','wscript.exe');
  const reserve=createServer();await new Promise<void>(r=>reserve.listen(0,'127.0.0.1',r));
  const addr=reserve.address();assert.ok(addr&&typeof addr!=='string');const port=addr.port;
- await new Promise<void>((r,j)=>reserve.close(e=>e?j(e):r()));
- const env={...nativeEnv,TEMP:temp,TMP:temp,PORT:String(port)};
- const child=spawn(exe,['//B','//E:JScript',script,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
+ await new Promise<void>((resolve,reject)=>reserve.close(e=>e?reject(e):resolve()));
  const base='http://127.0.0.1:'+port;
- let handshake:{port:number;control:number;token:string;pid:number}|undefined,folder:string|undefined;
+ const env={...nativeEnv,PORT:String(port)};
+ const child=spawn(executable,['//B','//E:JScript',script,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
  try{
-  const deadline=Date.now()+35000;
-  while(Date.now()<deadline){
-   for(const name of readdirSync(temp)){
-    const candidate=join(temp,name,'ready.json');
-    if(name.startsWith('faci-http-')&&existsSync(candidate)){handshake=JSON.parse(readFileSync(candidate,'utf8'));folder=join(temp,name);break;}
-   }
-   if(handshake||child.exitCode!==null)break;await delay(100);
+  let listening=false;
+  const until=Date.now()+35000;
+  while(Date.now()<until&&child.exitCode===null){
+   try{const r=await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(800)});
+    if(r.status===200){listening=true;break;}
+   }catch{}
+   await delay(100);
   }
-  assert.ok(handshake,'hidden wscript transport did not publish readiness');
-  assert.equal(handshake.port,port);
-  const manifest=await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(15000)});
-  assert.equal(manifest.status,200);assert.equal((await manifest.json()).workbook,null);
-  assert.equal(await (await fetch(base+'/viewer/index.html')).text(),readFileSync(new URL('../assets/index.html',import.meta.url),'utf8'));
-  assert.equal(existsSync(join(root,'assets')),false);
-  const denied=await fetch('http://127.0.0.1:'+handshake.control+'/stop',{method:'POST',body:'',signal:AbortSignal.timeout(10000)});
-  assert.equal(denied.status,403,'control endpoint must reject unauthenticated requests');
-  assert.equal((await fetch(base+'/viewer/cad-layout.json')).status,200,'unauthenticated stop must not affect service');
-  // Kill only the WSH parent, not the process tree: prove the proxy self-cleans.
+  assert.ok(listening,'in-process COM HTTP.sys did not start on the requested loopback port');
+  const html=await fetch(base+'/viewer/index.html');
+  assert.equal(html.status,200);
+  assert.equal(html.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(html.headers.get('cache-control'),'no-store');
+  const redirect=await fetch(base+'/',{redirect:'manual'});
+  assert.equal(redirect.status,302);
+  assert.equal(redirect.headers.get('location'),'/viewer/index.html');
+  const invalid=await fetch(base+'/stop',{method:'POST',body:''});
+  assert.equal(invalid.status,405,'unrecognized POST must not stop the host');
+  assert.equal((await fetch(base+'/viewer/cad-layout.json')).status,200);
   const exited=once(child,'exit');child.kill();await exited;
-  const until=Date.now()+35000;let stopped=false;
-  while(Date.now()<until){
-   try{await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(500)});}catch{
-    try{process.kill(handshake.pid,0);}catch{if(!existsSync(folder!)){stopped=true;break;}}
-   }
-   await delay(200);
-  }
-  assert.ok(stopped,'hidden PowerShell proxy or rendezvous directory survived host exit');
-  console.log('wscript hidden Run + WinHTTP; unauthenticated stop rejected; parent-only shutdown cleanup: PASS');
+  const rebind=createServer();
+  try{await new Promise<void>((resolve,reject)=>{
+   rebind.once('error',reject);rebind.listen(port,'127.0.0.1',resolve);
+  });}finally{await new Promise<void>(r=>rebind.close(()=>r()));}
+  console.log('WScript RegFree HTTP.sys direct COM, secure response headers, redirect, port cleanup: PASS');
  }finally{
   if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill();await exited;}
-  if(handshake){try{process.kill(handshake.pid);}catch{}}
   rmSync(root,{recursive:true,force:true,maxRetries:15,retryDelay:200});
  }
 });
