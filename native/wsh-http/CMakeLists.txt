@@ -69,6 +69,7 @@ endif()
 target_link_libraries(WshHttpServer
     PRIVATE
         httpapi
+        crypt32
         ole32
         oleaut32
         advapi32
