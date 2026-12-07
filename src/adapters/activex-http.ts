@@ -86,7 +86,7 @@ export function serveActiveXHttp(port:number,handler:HttpHandler,ready:(port:num
    // overlap remains on the critical path.
    const childReadyElapsed=firstInstruction+bootstrap;
    const effectiveReady=Math.max(prepareElapsed,childReadyElapsed);
-   const overlapCorrection=Math.max(0,effectiveReady-prepareElapsed);
+   const overlapCorrection=Math.max(0,effectiveReady-(prepareElapsed+readyWait));
    diagnostics.record('http.prepare.wall',prepareWall);
    diagnostics.record('http.prepare.elapsed',prepareElapsed);
    diagnostics.record('http.ready.detect.wall',readyWall);
