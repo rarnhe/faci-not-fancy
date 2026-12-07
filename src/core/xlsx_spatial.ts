@@ -71,7 +71,7 @@ export function parsePackage(pkg:Map<string,Bytes>,port:XmlPort,diagnostics?:Sta
  for(const s of descendants(root).filter(e=>e.localName==='sheet')){
  const name=attr(s,'name'),rel=rels.get(localAttr(s,'id'));if(!rel||!rel.type.endsWith('/worksheet'))throw Error('Missing worksheet: '+name);
  const rows=new Rows(xml(pkg,rel.target,port,diagnostics)),objects:DrawingObject[]=[];
- for(const dr of relationships(pkg,rel.target,port,diagnostics).values()){if(!dr.type.endsWith('/drawing'))continue;const drawing=xml(pkg,dr.target,port,diagnostics),drels=relationships(pkg,dr.target,port),p={...palette};const cmap=find(drawing,'overrideClrMapping')??child(drawing,'clrMap');for(const [k,v] of Object.entries(aliases))p[k]=palette[attr(cmap,k)||v];
+ for(const dr of relationships(pkg,rel.target,port,diagnostics).values()){if(!dr.type.endsWith('/drawing'))continue;const drawing=xml(pkg,dr.target,port,diagnostics),drels=relationships(pkg,dr.target,port,diagnostics),p={...palette};const cmap=find(drawing,'overrideClrMapping')??child(drawing,'clrMap');for(const [k,v] of Object.entries(aliases))p[k]=palette[attr(cmap,k)||v];
  for(const anchor of children(drawing)){const kind=anchor.localName;if(!['oneCellAnchor','twoCellAnchor','absoluteAnchor'].includes(kind))continue;
  for(const n of children(anchor).filter(e=>['pic','sp','cxnSp','grpSp','graphicFrame'].includes(e.localName))){
  const nv=find(n,'cNvPr'),label=attr(nv,'name')||'未命名对象';
