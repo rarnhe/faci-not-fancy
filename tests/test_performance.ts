@@ -8,7 +8,7 @@ import {createLazyBrowserResources} from '../src/shared/lazy-resources.ts';
 import {StartupDiagnostics} from '../src/shared/performance.ts';
 import {createCoreApplication} from '../src/core/application.ts';
 import {createNodeFilePort} from '../src/adapters/node-fs.ts';
-import {createNodeXmlPort} from '../src/adapters/dom-xml.ts';
+import {createNodeXmlPort} from '../src/adapters/node-xml.ts';
 import {runHost} from '../src/core/host.ts';
 import {prepare} from './notes_fixture.ts';
 
