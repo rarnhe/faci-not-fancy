@@ -9,7 +9,7 @@ import type {StartupDiagnostics} from '../shared/performance.ts';
 export interface Host {
  fs:FilePort;xml:XmlPort;resources:BrowserResources;
  defaultAssets:string;absolute(path:string):string;environment(name:string):string;
- serve(port:number,handle:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean):void;
+ serve(port:number,handle:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:StartupDiagnostics):void;
  open(url:string):void;log(message:string):void;diagnostics?:StartupDiagnostics;
 }
 export function runHost(argv:string[],host:Host):string{
