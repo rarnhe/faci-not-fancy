@@ -38,14 +38,14 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
  mkdirSync(assets,{recursive:true});mkdirSync(outside);
  const name='FACInotFancy_'+mode+'.js',script=join(release,name);
  const outputDir=join(root,'fixture-build');await buildEmbeddedFixture(outputDir);copyFileSync(join(outputDir,name),script);
- const manifestPath=windows?copyNativePair(release):'';
+ if(windows)copyNativePair(release);
  const cacheBase=join(root,'local appdata');mkdirSync(cacheBase);
  const hostEnv={...nativeEnv,LOCALAPPDATA:cacheBase};
  prepare(assets);
  const workbook=gifWorkbook(true,true),xlsx=join(assets,'drawing.xlsx');writeFileSync(xlsx,workbook);
  const notePath=join(assets,'drawing.csv'),svg='<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="white"/></svg>';
  writeFileSync(join(assets,'Z_MACHINE','Z_MACHINE_'+DATE+'_+X_PSD.csv'),'x,y\n1,2\n');
- assert.deepEqual(readdirSync(release).sort(),['drawing.xlsx','A_MACHINE','Z_MACHINE',name].sort());
+ assert.deepEqual(readdirSync(release).sort(),['drawing.xlsx','A_MACHINE','Z_MACHINE',name,...(windows?nativeFiles:[])].sort());
  const executable=windows?join(process.env.SystemRoot||'C:\\Windows','System32','cscript.exe'):'/usr/bin/osascript';
  const args=windows?['//nologo','//E:JScript',script]:['-l','JavaScript',script];
  const run=(...extra:string[])=>{const r=spawnSync(executable,[...args,...extra],{env:hostEnv,cwd:outside,encoding:'utf8',timeout:60000,windowsHide:true});assert.ifError(r.error);assert.equal(r.status,0,JSON.stringify({stdout:r.stdout,stderr:r.stderr}));assert.match(r.stdout+r.stderr,/OK/);};
@@ -149,7 +149,7 @@ test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP
  const root=mkdtempSync(join(tmpdir(),'faci-regfree-'));
  const script=join(root,'FACInotFancy_cscript.js');
  copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);
- const manifestPath=copyNativePair(join(root,'native components'));
+ copyNativePair(root);
  const cacheBase=join(root,'local-appdata');mkdirSync(cacheBase);
  const source=readFileSync(script,'ascii');
  assert.match(source,/Microsoft\.Windows\.ActCtx/);
@@ -162,7 +162,7 @@ test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP
  await new Promise<void>((resolve,reject)=>reserve.close(e=>e?reject(e):resolve()));
  const base='http://127.0.0.1:'+port;
  const env={...nativeEnv,PORT:String(port),LOCALAPPDATA:cacheBase};
- const child=spawn(executable,['//B','//E:JScript',script,manifestPath,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
+ const child=spawn(executable,['//B','//E:JScript',script,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
  try{
   let listening=false;
   const until=Date.now()+35000;
@@ -189,7 +189,7 @@ test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP
    rebind.once('error',reject);rebind.listen(port,'127.0.0.1',resolve);
   });}finally{await new Promise<void>(r=>rebind.close(()=>r()));}
   assert.deepEqual(readdirSync(cacheBase),[]);
-  const dll=join(root,'native components','WshHttpServer.dll'),manifest=manifestPath;
+  const dll=join(root,'WshHttpServer.dll'),manifest=join(root,'WshHttpServer.manifest');
   const originalDll=readFileSync(dll),originalManifest=readFileSync(manifest);
   const second=spawn(executable,['//B','//E:JScript',script,manifestPath,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
   try{
