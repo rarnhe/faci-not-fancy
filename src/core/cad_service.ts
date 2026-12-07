@@ -33,8 +33,8 @@ export class CadState{
    if(!p&&this.workbook)throw Error('Workbook temporarily missing');
    const read=()=>this.fs.readBytes(p as string,256*1024*1024);
    const raw=p?(this.diagnostics?this.diagnostics.measure('xlsx.read',read):read()):null;
-   const unpack=()=>unzipPackage(raw as Bytes),pkg=p?(this.diagnostics?this.diagnostics.measure('zip.unpack',unpack):unpack()):new Map<string,Bytes>();
-   const parse=()=>parsePackage(pkg,this.xml),sheets=p?(this.diagnostics?this.diagnostics.measure('xlsx.parse',parse):parse()):[];
+   const unpack=()=>unzipPackage(raw as Bytes,this.diagnostics),pkg=p?(this.diagnostics?this.diagnostics.measure('zip.unpack',unpack):unpack()):new Map<string,Bytes>();
+   const parse=()=>parsePackage(pkg,this.xml,this.diagnostics),sheets=p?(this.diagnostics?this.diagnostics.measure('xlsx.parse',parse):parse()):[];
    if(p&&JSON.stringify([p,this.fs.signature(p)])!==sig)throw Error('Workbook changed during read');
    const geom=(v:Sheet[])=>JSON.stringify(v);
    const images=(v:Map<string,Bytes>)=>{const list:string[]=[];v.forEach((b,k)=>{if(k.indexOf('xl/media/')===0)list.push(k+':'+sha256(b));});return list.sort().join('\n');};
