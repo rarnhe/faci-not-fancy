@@ -58,6 +58,95 @@ export function crc32(data:Bytes):number{
  let crc=0xffffffff;for(let i=0;i<data.length;i++)crc=crc>>>8^crcTable[(crc^data[i])&255];
  return (crc^0xffffffff)>>>0;
 }
+
+/**
+ * Profile-only CRC32 comparison. Production ZIP validation continues to call
+ * crc32(); candidates are never selected or used for validation.
+ */
+export function profileCrc32Candidates(inputs:Bytes[],record:(name:string,elapsed:number)=>void,recordValue:(name:string,value:number,unit:string)=>void):void{
+ const tables:number[][]=[];
+ for(let k=0;k<8;k++){
+  const table:number[]=[];
+  for(let i=0;i<256;i++){
+   let value=i;
+   if(k===0){for(let bit=0;bit<8;bit++)value=value>>>1^((value&1)?0xedb88320:0);}
+   else{value=tables[k-1][i];value=value>>>8^tables[0][value&255];}
+   table.push(value);
+  }
+  tables.push(table);
+ }
+ const t0=tables[0],t1=tables[1],t2=tables[2],t3=tables[3],t4=tables[4],t5=tables[5],t6=tables[6],t7=tables[7];
+ const slicing4=(data:Bytes):number=>{
+  let crc=0xffffffff,i=0;
+  for(;i+4<=data.length;i+=4){
+   crc^=data[i]|data[i+1]<<8|data[i+2]<<16|data[i+3]<<24;
+   crc=t3[crc&255]^t2[(crc>>>8)&255]^t1[(crc>>>16)&255]^t0[crc>>>24];
+  }
+  for(;i<data.length;i++)crc=crc>>>8^t0[(crc^data[i])&255];
+  return (crc^0xffffffff)>>>0;
+ };
+ const slicing8=(data:Bytes):number=>{
+  let crc=0xffffffff,i=0;
+  for(;i+8<=data.length;i+=8){
+   crc^=data[i]|data[i+1]<<8|data[i+2]<<16|data[i+3]<<24;
+   crc=t7[crc&255]^t6[(crc>>>8)&255]^t5[(crc>>>16)&255]^t4[crc>>>24]^t3[data[i+4]]^t2[data[i+5]]^t1[data[i+6]]^t0[data[i+7]];
+  }
+  for(;i<data.length;i++)crc=crc>>>8^t0[(crc^data[i])&255];
+  return (crc^0xffffffff)>>>0;
+ };
+ const unroll8=(data:Bytes):number=>{
+  let crc=0xffffffff,i=0;
+  for(;i+8<=data.length;i+=8){
+   crc=crc>>>8^t0[(crc^data[i])&255];
+   crc=crc>>>8^t0[(crc^data[i+1])&255];
+   crc=crc>>>8^t0[(crc^data[i+2])&255];
+   crc=crc>>>8^t0[(crc^data[i+3])&255];
+   crc=crc>>>8^t0[(crc^data[i+4])&255];
+   crc=crc>>>8^t0[(crc^data[i+5])&255];
+   crc=crc>>>8^t0[(crc^data[i+6])&255];
+   crc=crc>>>8^t0[(crc^data[i+7])&255];
+  }
+  for(;i<data.length;i++)crc=crc>>>8^t0[(crc^data[i])&255];
+  return (crc^0xffffffff)>>>0;
+ };
+ const algorithms:{name:string;run:(data:Bytes)=>number}[]=[
+  {name:'baseline',run:crc32},
+  {name:'slicing-by-4',run:slicing4},
+  {name:'slicing-by-8',run:slicing8},
+  {name:'unroll-by-8',run:unroll8}
+ ];
+ let totalBytes=0;
+ for(const input of inputs)totalBytes+=input.length;
+ const expected:number[]=[];
+ for(let i=0;i<inputs.length;i++)expected[i]=crc32(inputs[i]);
+ const reference=()=>{let value=0;for(let i=0;i<expected.length;i++)value=(value^expected[i])>>>0;return value;};
+ const expectedCombined=reference();
+ // Verify every candidate before collecting timings.
+ for(const algorithm of algorithms){
+  let value=0;
+  for(let i=0;i<inputs.length;i++)value=(value^algorithm.run(inputs[i]))>>>0;
+  if(value!==expectedCombined)throw Error('CRC32 profile correctness mismatch: '+algorithm.name);
+ }
+ const rounds=3,timings:number[][]=[[],[],[],[]];
+ recordValue('zip.crc32.bench.rounds',rounds,'rounds');
+ recordValue('zip.crc32.bench.xlsx.entries',inputs.length,'entries');
+ recordValue('zip.crc32.bench.xlsx.bytes',totalBytes,'bytes');
+ for(let round=0;round<rounds;round++){
+  for(let slot=0;slot<algorithms.length;slot++){
+   const index=(slot+round)%algorithms.length,algorithm=algorithms[index];
+   const started=Date.now();let value=0;
+   for(let i=0;i<inputs.length;i++)value=(value^algorithm.run(inputs[i]))>>>0;
+   const elapsed=Date.now()-started;
+   if(value!==expectedCombined)throw Error('CRC32 profile result changed during benchmark: '+algorithm.name);
+   timings[index].push(elapsed);
+  }
+ }
+ for(let i=0;i<algorithms.length;i++){
+  timings[i].sort((a,b)=>a-b);
+  record('zip.crc32.bench.xlsx.'+algorithms[i].name,timings[i][Math.floor(rounds/2)]);
+ }
+}
+
 const K=[0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
 function r(x:number,n:number){return x>>>n|x<<(32-n);}
 export function sha256(data:Bytes):string{
