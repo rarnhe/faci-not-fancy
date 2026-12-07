@@ -65,7 +65,7 @@ export function unzipPackage(data:Bytes,profile?:ZipProfile):Map<string,Bytes>{
   if(/[\\:\x00]/.test(name)||/(?:^|\/)\.\.?(?:\/|$)/.test(name)||flags&1||result.has(name)||length>MAX||total+length>TOTAL)throw Error('Invalid or oversized ZIP member: '+name);
   const readStarted=now();if(local+30>offset||u32(data,local)!==0x04034b50||u16(data,local+8)!==method)throw Error('Invalid local ZIP entry');
   const start=local+30+u16(data,local+26)+u16(data,local+28);if(start+packed>offset)throw Error('ZIP member exceeds archive');
-  add('read',readStarted);let value:Bytes|null=null;if(method===0)value=sliceBytes(data,start,start+packed);else if(method===8){const inflateStarted=now();value=inflateRaw(data,length,start,packed);add('inflate',inflateStarted);}
+  let value:Bytes|null=null;if(method===0){value=sliceBytes(data,start,start+packed);add('read',readStarted);}else if(method===8){add('read',readStarted);const inflateStarted=now();value=inflateRaw(data,length,start,packed);add('inflate',inflateStarted);}else add('read',readStarted);
   const crcStarted=now(),actual=value?crc32(value):0;add('crc32',crcStarted);if(!value||value.length!==length||actual!==crc)throw Error('ZIP CRC/size/method failure: '+name);
   total+=length;result.set(name,value);
  }
