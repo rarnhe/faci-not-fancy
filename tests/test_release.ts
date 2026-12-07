@@ -9,7 +9,8 @@ import {build} from 'esbuild';
 import {buildRelease,validateClassicJScript,lowerClassicJScript} from '../build.ts';
 const ROOT=fileURLToPath(new URL('../',import.meta.url)),DIST=join(ROOT,'dist');
 export const OUTPUTS=['FACInotFancy_osascript.js','FACInotFancy_cscript.js'];
-test('only two self-contained JS files are built; rebuild preserves real assets',async()=>{
+const COM_FILES=process.platform==='win32'?['WshHttpServer.dll','WshHttpServer.manifest']:[];
+test('portable JS scripts and native Windows COM artifacts preserve user assets',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-release-')),out=join(root,'dist'),legacyAssets=join(out,'assets');
  mkdirSync(legacyAssets,{recursive:true});
  const marker=mkdtempSync(join(legacyAssets,'preserve-')),source=mkdtempSync(join(ROOT,'assets','private-'));
@@ -22,9 +23,17 @@ test('only two self-contained JS files are built; rebuild preserves real assets'
   assert.equal(readFileSync(join(out,'drawing.csv'),'utf8'),'local note');
   assert.equal(readFileSync(join(marker,'scene.json'),'utf8'),'{"local":true}');
   assert.equal(existsSync(join(out,'assets',source.split(/[\\/]/).pop()!)),false);
-  assert.deepEqual(readdirSync(out).sort(),['assets','drawing.csv',...OUTPUTS].sort());
+  assert.deepEqual(readdirSync(out).sort(),['assets','drawing.csv',...OUTPUTS,...COM_FILES].sort());
   assert.deepEqual(readdirSync(legacyAssets),[marker.split(/[\\/]/).pop()]);
   assert.equal(existsSync(join(ROOT,'src','adapters','browser')),false);
+  if(COM_FILES.length){
+   const dll=readFileSync(join(out,'WshHttpServer.dll'));
+   assert.equal(dll.toString('ascii',0,2),'MZ','published native DLL must be a PE file');
+   assert.ok(dll.length>100000,'native DLL must not be an empty placeholder');
+   const manifest=readFileSync(join(out,'WshHttpServer.manifest'),'utf8');
+   assert.match(manifest,/processorArchitecture="amd64"/);
+   assert.match(manifest,/WshHttpServer\\.Server/);
+  }
   const classic=readFileSync(join(out,'FACInotFancy_cscript.js'),'ascii');validateClassicJScript(classic);
   assert.match(classic,/var faciBrowserBase64=/);
   assert.match(classic,/resource\.browser_js\.decode/);
@@ -60,7 +69,7 @@ test('Both native scripts embed exact HTML and both SVG byte streams, never copi
    assert.deepEqual(payload(code,'faciPsdBase64'),PSD_FIXTURE);
    assert.deepEqual(payload(code,'faciOctaveBase64'),OCTAVE_FIXTURE);
   }
-  assert.deepEqual(readdirSync(join(root,'output')).sort(),OUTPUTS.slice().sort());
+  assert.deepEqual(readdirSync(join(root,'output')).sort(),[...OUTPUTS,...COM_FILES].sort());
   await buildRelease({referenceAssets:root,outputDir:join(root,'missing')});
   for(const file of OUTPUTS){
    const empty=readFileSync(join(root,'missing',file),'utf8');
