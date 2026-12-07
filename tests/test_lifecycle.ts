@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PageLifecycle,PAGE_STARTUP_MS,PAGE_TIMEOUT_MS,PAGE_CLOSE_GRACE_MS} from '../src/core/lifecycle.ts';
 import {createCoreApplication} from '../src/core/application.ts';
 import {createNodeFilePort} from '../src/adapters/node-fs.ts';
-import {createDomXmlPort} from '../src/adapters/dom-xml.ts';
+import {createNodeXmlPort} from '../src/adapters/node-xml.ts';
 import {utf8} from '../src/shared/binary.ts';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -43,7 +43,7 @@ test('close overtaking registration cannot resurrect the document, invalid messa
 test('page lifecycle HTTP endpoint rejects cross-origin, non-JSON, invalid and oversized messages',()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-lifecycle-api-'));
  try{
-  const l=new PageLifecycle(true);l.start(Date.now());const app=createCoreApplication(root,createNodeFilePort(),createDomXmlPort(),{script:''},l);
+  const l=new PageLifecycle(true);l.start(Date.now());const app=createCoreApplication(root,createNodeFilePort(),createNodeXmlPort(),{script:''},l);
   const send=(body:unknown,origin='http://127.0.0.1:8888',type='application/json')=>app.handle({method:'POST',url:'/viewer/page-lifecycle',headers:{host:'127.0.0.1:8888',origin,'content-type':type},body:utf8(JSON.stringify(body))});
   assert.equal(send(event(a,1),'https://example.com').status,403);
   assert.equal(send(event(a,1),undefined,'text/plain').status,415);
