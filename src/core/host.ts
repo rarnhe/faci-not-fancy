@@ -9,6 +9,7 @@ import type {StartupDiagnostics} from '../shared/performance.ts';
 export interface Host {
  fs:FilePort;xml:XmlPort;resources:BrowserResources;
  defaultAssets:string;absolute(path:string):string;environment(name:string):string;
+ prepareHttp?(port:number,diagnostics?:StartupDiagnostics):void; cancelHttpPreparation?():void;
  serve(port:number,handle:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:StartupDiagnostics):void;
  open(url:string):void;log(message:string):void;diagnostics?:StartupDiagnostics;
 }
@@ -41,12 +42,17 @@ export function runHost(argv:string[],host:Host):string{
   return workbook?'OK: workbook selected':'OK: blank workspace';
  }
  const lifecycle=new PageLifecycle(!noBrowser);
- const app=createCoreApplication(root,host.fs,host.xml,host.resources,lifecycle,diagnostics);
  if(sync){
+  const app=createCoreApplication(root,host.fs,host.xml,host.resources,lifecycle,diagnostics);
   const syncNotes=()=>syncWorkspaceNotes(app.state),rows=diagnostics?diagnostics.measure('notes.sync.command',syncNotes):syncNotes();
   if(diagnostics)diagnostics.report();
   return 'OK: '+rows.length+' note rows';
  }
+ // Start native transports before workbook I/O so independent startup work overlaps.
+ host.prepareHttp?.(port,diagnostics);
+ let app;
+ try{app=createCoreApplication(root,host.fs,host.xml,host.resources,lifecycle,diagnostics);}
+ catch(e){host.cancelHttpPreparation?.();throw e;}
  const listeningAt=Date.now();
  host.serve(port,app.handle,actual=>{
   if(diagnostics){const elapsed=Date.now()-listeningAt;diagnostics.record('http.ready.total',elapsed);diagnostics.record('http.listen',elapsed);}
