@@ -36,7 +36,7 @@ test('native Base64 resources decode only on first matching HTTP request and are
  const resources=createLazyBrowserResources(payload,encoded=>{decoded.push(encoded);return unbase64(encoded);},utf8Text,
   (name,work)=>{measurements.push(name);return work();});
  try{
-  const app=createCoreApplication(root,createNodeFilePort(),createDomXmlPort(),resources);
+  const app=createCoreApplication(root,createNodeFilePort(),createNodeXmlPort(),resources);
   const manifest=app.state.getManifest();
   assert.equal(manifest.reference_svgs.psd.available,true);
   assert.equal(manifest.reference_svgs.octave.available,false);
@@ -60,7 +60,7 @@ test('Node startup profile reports XLSX read, ZIP, parse, notes and HTTP-ready s
   prepare(root);
   const diagnostics=new StartupDiagnostics('Node',true,line=>lines.push(line));
   const out=runHost(['--profile'],{
-   fs:createNodeFilePort(),xml:createDomXmlPort(),resources:{script:''},defaultAssets:root,
+   fs:createNodeFilePort(),xml:createNodeXmlPort(),resources:{script:''},defaultAssets:root,
    absolute:path=>path,environment(name){return name==='FACI_NO_BROWSER'?'1':'';},
    serve(_port,_handler,ready){ready(8765);},open(){},log(){},diagnostics
   });
