@@ -1,6 +1,6 @@
 import {createActiveXFilePort} from '../adapters/activex-fs.ts';
 import {createActiveXXmlPort} from '../adapters/activex-xml.ts';
-import {serveActiveXHttp} from '../adapters/activex-http.ts';
+import {prepareActiveXHttp,cancelActiveXHttpPreparation,serveActiveXHttp} from '../adapters/activex-http.ts';
 import {unbase64,utf8Text} from '../shared/binary.ts';
 import {createLazyBrowserResources} from '../shared/lazy-resources.ts';
 import {StartupDiagnostics} from '../shared/performance.ts';
@@ -23,7 +23,7 @@ try{
   fs,xml:createActiveXXmlPort(),resources,defaultAssets:assets,
   absolute(p){return String(fso.GetAbsolutePathName(p));},
   environment(n){return String(env.Item(n)||'');},
-  serve:serveActiveXHttp,log,diagnostics,
+  prepareHttp:prepareActiveXHttp,cancelHttpPreparation:cancelActiveXHttpPreparation,serve:serveActiveXHttp,log,diagnostics,
   open(url){shell.Run('rundll32.exe url.dll,FileProtocolHandler '+url,1,false);}
  });
  if(consoleHost)log(output);else if(args.indexOf('--check')>=0||args.indexOf('--sync-notes')>=0)WScript.Echo(output);
