@@ -3,7 +3,7 @@ export class StartupDiagnostics {
  private enabled:boolean;
  private readonly startedAt:number;
  private readonly write:(line:string)=>void;
- private readonly entries:{name:string;elapsed:number}[]=[];
+ private readonly entries:{name:string;elapsed:number;unit?:string}[]=[];
  private reported=false;
  constructor(host:string,enabled:boolean,write:(line:string)=>void){
   this.host=host;this.enabled=enabled;this.write=write;this.startedAt=Date.now();
@@ -24,7 +24,10 @@ export class StartupDiagnostics {
   });
  }
  record(name:string,elapsed:number){
-  if(this.enabled&&!this.reported)this.entries.push({name,elapsed:Math.max(0,elapsed)});
+  if(this.enabled&&!this.reported)this.entries.push({name,elapsed:Math.max(0,elapsed),unit:' ms'});
+ }
+ recordValue(name:string,value:number,unit:string){
+  if(this.enabled&&!this.reported)this.entries.push({name,elapsed:Math.max(0,value),unit:unit?' '+unit:''});
  }
  measureDeferred<T>(name:string,work:()=>T):T{
   if(!this.enabled)return work();
@@ -35,6 +38,6 @@ export class StartupDiagnostics {
   if(!this.enabled||this.reported)return;
   this.reported=true;
   this.write('[FACI PERF] '+this.host+' startup.total: '+(Date.now()-this.startedAt)+' ms');
-  for(const entry of this.entries)this.write('[FACI PERF] '+this.host+' '+entry.name+': '+entry.elapsed+' ms');
+  for(const entry of this.entries)this.write('[FACI PERF] '+this.host+' '+entry.name+': '+entry.elapsed+(entry.unit??' ms'));
  }
 }
