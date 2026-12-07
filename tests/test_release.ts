@@ -72,7 +72,7 @@ test('Both native scripts embed exact HTML and both SVG byte streams, never copi
 
 test('JXA host links Foundation XML rather than bundling xmldom; measure isolated size change',async()=>{
  const entry=readFileSync(join(ROOT,'src','hosts','jxa.ts'),'utf8');
- const old=entry.replace("createCocoaXmlPort} from '../adapters/cocoa-xml.ts'","createDomXmlPort} from '../adapters/dom-xml.ts'").replace('xml:createCocoaXmlPort()','xml:createDomXmlPort()');
+ const old=entry.replace("createCocoaXmlPort} from '../adapters/cocoa-xml.ts'","createNodeXmlPort} from '../adapters/node-xml.ts'").replace('xml:createCocoaXmlPort()','xml:createNodeXmlPort()');
  assert.notEqual(old,entry);
  const bundle=async(contents:string)=>build({
   absWorkingDir:ROOT,stdin:{contents,resolveDir:join(ROOT,'src','hosts'),sourcefile:'jxa.ts',loader:'ts'},
