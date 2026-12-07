@@ -191,7 +191,7 @@ test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP
   assert.deepEqual(readdirSync(cacheBase),[]);
   const dll=join(root,'WshHttpServer.dll'),manifest=join(root,'WshHttpServer.manifest');
   const originalDll=readFileSync(dll),originalManifest=readFileSync(manifest);
-  const second=spawn(executable,['//B','//E:JScript',script,manifestPath,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
+  const second=spawn(executable,['//B','//E:JScript',script,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
   try{
    let warm=false;const deadline=Date.now()+30000;
    while(Date.now()<deadline&&second.exitCode===null){
