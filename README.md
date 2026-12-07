@@ -54,7 +54,7 @@ cscript //nologo //E:JScript dist\FACInotFancy_cscript.js
 
 Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证实际 System32 / SysWOW64 cscript（存在时）。也可使用 wscript.exe 双击运行。Windows 使用系统自带 Windows PowerShell/.NET TcpListener 作为纯 loopback TCP 字节传输适配器（嵌入脚本中；不分发 .ps1、不调用 Node、不需要安装第三方运行时）。WSH 通过 Run(command, 0, false) 隐藏启动 PowerShell，并用 WinHttpRequest 与独立的随机本地控制端口交换请求及响应，控制端口需要会话令牌；不使用 Exec 或标准输入输出管道。退出时代理通过父进程检测或心跳超时清理；所有 HTTP 路由、ZIP、XML、整数计算、JSON、CSV、数据访问由 WSH JavaScript 执行。macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程；XML 使用 Foundation NSXMLDocument（禁用 DTD、外部实体和 XInclude），不再内嵌 xmldom。Node 仍使用 xmldom，Windows 仍使用 MSXML。若 Windows 企业策略禁用 PowerShell 或 COM，该宿主不能运行。
 
-均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes、--profile。添加 --profile（或设置 FACI_PROFILE=1）可输出统一的启动阶段耗时；Node 输出浏览器 bundle 构建、XLSX 读取/ZIP 解压/XML 几何解析、备注同步及 HTTP 就绪耗时，JXA/WSH 额外在首次请求时报告内嵌 HTML、浏览器脚本和参考 SVG 的延迟 Base64 解码耗时。工作簿 ZIP 解压完成后，profile 还会使用本次真实 XLSX 中所有已解压 ZIP 成员数据，对比原始 CRC32、Slicing-by-4、Slicing-by-8 和 Loop Unrolling-by-8；每种算法执行三轮、按耗时中位数输出。该基准仅用于诊断，不参与 ZIP 校验、不改变生产 CRC32，也不计入 startup.total。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
+均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes、--profile。添加 --profile（或设置 FACI_PROFILE=1）可输出统一的启动阶段耗时；Node 输出浏览器 bundle 构建、XLSX 读取/ZIP 解压/XML 几何解析、备注同步及 HTTP 就绪耗时，JXA/WSH 额外在首次请求时报告内嵌 HTML、浏览器脚本和参考 SVG 的延迟 Base64 解码耗时。工作簿 ZIP 解压完成后，profile 还会使用本次真实 XLSX 中所有已解压 ZIP 成员数据，对比原始 CRC32、Slicing-by-4、Slicing-by-8 和 Loop Unrolling-by-8；每种算法执行三轮、按耗时中位数输出。该基准仅用于诊断，不参与 ZIP 校验，也不计入 startup.total；生产 ZIP 校验使用 Slicing-by-8，profile 中的 baseline 保留原始逐字节算法作为对照。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
 
 ### 浏览器与宿主生命周期
 
@@ -70,7 +70,7 @@ Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 
 
 依赖方向：Core 和浏览器均可复用 Shared 基础模块；Shared 基础模块不反向依赖 Core 或 browser/。平台 API 仍仅由 hosts/、adapters/ 提供。
 
-所有宿主使用同一个 TypeScript 几何核心；不用浮点近似代替原先 BigInt 的精确比例四舍六入五成双。ZIP 支持普通单磁盘 ZIP 的 stored/DEFLATE，校验 CRC32 和长度，拒绝加密、ZIP64 和超出大小限制的成员。浏览器仍负责 WebGL 绘制（WSH 本身没有 WebGL）。
+所有宿主使用同一个 TypeScript 几何核心；不用浮点近似代替原先 BigInt 的精确比例四舍六入五成双。ZIP 支持普通单磁盘 ZIP 的 stored/DEFLATE，生产 CRC32 使用 Slicing-by-8（IEEE CRC-32），保持 ZIP 标准校验值和长度语义，拒绝加密、ZIP64 和超出大小限制的成员。浏览器仍负责 WebGL 绘制（WSH 本身没有 WebGL）。
 
 ### 数据目录与输入约束
 
