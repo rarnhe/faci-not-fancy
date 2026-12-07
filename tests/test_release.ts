@@ -16,13 +16,18 @@ test('only two standalone JS scripts are built; embedded native HTTP assets pres
  try{
   writeFileSync(join(marker,'scene.json'),'{"local":true}');writeFileSync(join(source,'secret.csv'),'private data');
   // Simulate the previous build layout. Only known obsolete files are removed.
-  for(const name of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_wsh.js','FACInotFancy_automator.js','WshHttpServer.dll','WshHttpServer.manifest'])writeFileSync(join(out,name),'obsolete');
+  for(const name of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_wsh.js','FACInotFancy_automator.js'])writeFileSync(join(out,name),'obsolete');
+  // These legacy native files may still be loaded by a running WSH process.
+  // The current release embeds the native payload and must not unlink them.
+  for(const name of ['WshHttpServer.dll','WshHttpServer.manifest'])writeFileSync(join(out,name),'keep while in use');
   writeFileSync(join(out,'drawing.csv'),'local note');
   await buildRelease({outputDir:out});
   assert.equal(readFileSync(join(out,'drawing.csv'),'utf8'),'local note');
   assert.equal(readFileSync(join(marker,'scene.json'),'utf8'),'{"local":true}');
   assert.equal(existsSync(join(out,'assets',source.split(/[\\/]/).pop()!)),false);
-  assert.deepEqual(readdirSync(out).sort(),['assets','drawing.csv',...OUTPUTS].sort());
+  assert.deepEqual(readdirSync(out).sort(),['assets','drawing.csv','WshHttpServer.dll','WshHttpServer.manifest',...OUTPUTS].sort());
+  assert.equal(readFileSync(join(out,'WshHttpServer.dll'),'utf8'),'keep while in use');
+  assert.equal(readFileSync(join(out,'WshHttpServer.manifest'),'utf8'),'keep while in use');
   assert.deepEqual(readdirSync(legacyAssets),[marker.split(/[\\/]/).pop()]);
   assert.equal(existsSync(join(ROOT,'src','adapters','browser')),false);
   const classic=readFileSync(join(out,'FACInotFancy_cscript.js'),'ascii');validateClassicJScript(classic);
