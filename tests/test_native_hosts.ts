@@ -142,10 +142,10 @@ test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP
  copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);
  for(const name of ['WshHttpServer.dll','WshHttpServer.manifest'])copyFileSync(join(DIST,name),join(root,name));
  const source=readFileSync(script,'ascii');
- assert.match(source,/Microsoft\\.Windows\\.ActCtx/);
- assert.match(source,/WshHttpServer\\.Server/);
+ assert.match(source,/Microsoft\.Windows\.ActCtx/);
+ assert.match(source,/WshHttpServer\.Server/);
  assert.match(source,/SendBase64/);
- assert.doesNotMatch(source,/powershell\\.exe|WinHttp\\.WinHttpRequest|http\\.powershell\\.bootstrap/);
+ assert.doesNotMatch(source,/powershell\.exe|WinHttp\.WinHttpRequest|http\.powershell\.bootstrap/);
  const executable=join(process.env.SystemRoot||'C:\\\\Windows','System32','wscript.exe');
  const reserve=createServer();await new Promise<void>(r=>reserve.listen(0,'127.0.0.1',r));
  const addr=reserve.address();assert.ok(addr&&typeof addr!=='string');const port=addr.port;
