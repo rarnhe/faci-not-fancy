@@ -3,9 +3,8 @@ import ts from 'typescript';
 import babel from '@babel/core';
 import type {PluginObj} from '@babel/core';
 import {parse} from 'acorn';
-import {mkdir,readFile,writeFile,rm,chmod,copyFile} from 'node:fs/promises';
-import {existsSync} from 'node:fs';
-import {spawnSync} from 'node:child_process';
+import {mkdir,readFile,writeFile,rm,chmod} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {BrowserResources} from './src/ports/http-port.ts';
@@ -60,34 +59,6 @@ function embedBase64(name:string,value:string|Uint8Array){
  for(let i=0;i<encoded.length;i+=4096)chunks.push(JSON.stringify(encoded.slice(i,i+4096)));
  return 'var '+name+'=[\n'+chunks.join(',\n')+'\n].join("");\n';
 }
-/**
- * Compile the vendored, statically-linked x64 COM HTTP.sys DLL on Windows.
- * A successful local build can be reused by later release fixture builds.
- * Do not accept a stale DLL copied into dist from the upstream prototype:
- * FACI requires the extended SendBase64 / security-header interface.
- */
-function nativeHttpBuildDir(){return join(ROOT,'native','wsh-http','build');}
-function ensureNativeHttpBuilt(){
- if(process.platform!=='win32')return;
- const out=join(nativeHttpBuildDir(),'Release','WshHttpServer.dll');
- if(existsSync(out))return;
- const src=join(ROOT,'native','wsh-http'),dir=nativeHttpBuildDir();
- const run=(args:string[])=>{
-  const r=spawnSync('cmake',args,{cwd:ROOT,encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024});
-  if(r.error||r.status!==0)throw Error('RegFree COM native CMake build failed: '+String(r.error||'')+'\\n'+(r.stdout||'')+'\\n'+(r.stderr||''));
- };
- run(['-S',src,'-B',dir,'-A','x64']);
- run(['--build',dir,'--config','Release','--parallel']);
- if(!existsSync(out))throw Error('Native HTTP.sys COM build did not produce '+out);
-}
-async function publishNativeHttp(outDir:string){
- if(process.platform!=='win32')return;
- ensureNativeHttpBuilt();
- const compiled=join(nativeHttpBuildDir(),'Release');
- for(const name of ['WshHttpServer.dll','WshHttpServer.manifest'])
-  await copyFile(join(compiled,name),join(outDir,name));
-}
-
 export async function buildRelease(options:{referenceAssets?:string;outputDir?:string}={}){
  const DIST=options.outputDir??join(ROOT,'dist'),referenceAssets=options.referenceAssets??join(ROOT,'assets');
  const resources=await buildBrowserResources();
@@ -101,7 +72,14 @@ export async function buildRelease(options:{referenceAssets?:string;outputDir?:s
  };
  const psd=await reference('PSD_base.svg'),octave=await reference('1-3-Octave_base.svg');
  await mkdir(DIST,{recursive:true});
- await publishNativeHttp(DIST);
+ const dll=await readFile(join(ROOT,'assets','WshHttpServer.dll'));
+ const manifest=await readFile(join(ROOT,'assets','WshHttpServer.manifest'));
+ // Verify basic PE and manifest identity before embedding the prebuilt x64 DLL.
+ const pe=dll.length>=64?dll.readUInt32LE(60):0;
+ if(pe<64||pe+6>dll.length||dll.toString('ascii',0,2)!=='MZ'||dll.readUInt32LE(pe)!==0x4550||dll.readUInt16LE(pe+4)!==0x8664)throw Error('Expected x64 WshHttpServer.dll in assets');
+ if(!manifest.toString('utf8').includes('processorArchitecture="amd64"')||!manifest.toString('utf8').includes('WshHttpServer.Server'))throw Error('Invalid WshHttpServer.manifest in assets');
+ const nativeId=createHash('sha256').update(dll).update(manifest).digest('hex');
+ const nativePayload=embedBase64('faciHttpDllBase64',dll)+embedBase64('faciHttpManifestBase64',manifest);
  const common={absWorkingDir:ROOT,bundle:true,platform:'neutral' as const,format:'iife' as const,mainFields:['module','main'],legalComments:'inline' as const};
  // Both native scripts share exactly the same original resource bytes.
  const payload=embedBase64('faciBrowserBase64',resources.script)+embedBase64('faciHtmlBase64',html)+embedBase64('faciPsdBase64',psd)+embedBase64('faciOctaveBase64',octave);
@@ -112,7 +90,7 @@ export async function buildRelease(options:{referenceAssets?:string;outputDir?:s
  if(process.platform!=='win32')await chmod(jxaPath,0o755);
  const legacy=await readFile(join(ROOT,'src/hosts/wsh-legacy.js'),'utf8');
  const linked=await build({...common,entryPoints:['src/hosts/wsh.ts'],write:false,target:'es5',charset:'ascii',
-  define,plugins:[{name:'legacy-jscript',setup(api){
+  define:{...define,__FACI_HTTP_DLL__:'faciHttpDllBase64',__FACI_HTTP_MANIFEST__:'faciHttpManifestBase64',__FACI_HTTP_ID__:JSON.stringify(nativeId)},plugins:[{name:'legacy-jscript',setup(api){
    api.onLoad({filter:/\.ts$/},async(args)=>({contents:ts.transpileModule(await readFile(args.path,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES5,module:ts.ModuleKind.ESNext}}).outputText,loader:'js'}));
   }}]});
  const lowered=lowerClassicJScript(legacy+'\n'+linked.outputFiles[0].text);
@@ -120,11 +98,11 @@ export async function buildRelease(options:{referenceAssets?:string;outputDir?:s
  // application. --check consequently verifies even rarely used patterns.
  const patterns=JSON.stringify(lowered.regexes).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
  const probe='(function(){var p='+patterns+';for(var i=0;i<p.length;i++)new RegExp(p[i][0],p[i][1]);})();\n';
- const cscript='/* Classic JScript / ASCII, ES3 checked */\n'+probe+payload+lowered.code+'\n';
+ const cscript='/* Classic JScript / ASCII, ES3 checked */\n'+probe+payload+nativePayload+lowered.code+'\n';
  validateClassicJScript(cscript);
  await writeFile(join(DIST,'FACInotFancy_cscript.js'),cscript.replace(/\r?\n/g,'\r\n'),'ascii');
  // Clean only obsolete known build outputs, never user assets.
- for(const file of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_wsh.js','FACInotFancy_automator.js'])await rm(join(DIST,file),{force:true});
+ for(const file of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_wsh.js','FACInotFancy_automator.js','WshHttpServer.dll','WshHttpServer.manifest'])await rm(join(DIST,file),{force:true});
  // No assets directory is generated. Never remove existing legacy assets or engineering data.
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))await buildRelease();

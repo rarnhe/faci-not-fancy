@@ -9,33 +9,34 @@ import {build} from 'esbuild';
 import {buildRelease,validateClassicJScript,lowerClassicJScript} from '../build.ts';
 const ROOT=fileURLToPath(new URL('../',import.meta.url)),DIST=join(ROOT,'dist');
 export const OUTPUTS=['FACInotFancy_osascript.js','FACInotFancy_cscript.js'];
-const COM_FILES=process.platform==='win32'?['WshHttpServer.dll','WshHttpServer.manifest']:[];
-test('portable JS scripts and native Windows COM artifacts preserve user assets',async()=>{
+test('only two standalone JS scripts are built; embedded native HTTP assets preserve user assets',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-release-')),out=join(root,'dist'),legacyAssets=join(out,'assets');
  mkdirSync(legacyAssets,{recursive:true});
  const marker=mkdtempSync(join(legacyAssets,'preserve-')),source=mkdtempSync(join(ROOT,'assets','private-'));
  try{
   writeFileSync(join(marker,'scene.json'),'{"local":true}');writeFileSync(join(source,'secret.csv'),'private data');
   // Simulate the previous build layout. Only known obsolete files are removed.
-  for(const name of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_wsh.js','FACInotFancy_automator.js'])writeFileSync(join(out,name),'obsolete');
+  for(const name of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_wsh.js','FACInotFancy_automator.js','WshHttpServer.dll','WshHttpServer.manifest'])writeFileSync(join(out,name),'obsolete');
   writeFileSync(join(out,'drawing.csv'),'local note');
   await buildRelease({outputDir:out});
   assert.equal(readFileSync(join(out,'drawing.csv'),'utf8'),'local note');
   assert.equal(readFileSync(join(marker,'scene.json'),'utf8'),'{"local":true}');
   assert.equal(existsSync(join(out,'assets',source.split(/[\\/]/).pop()!)),false);
-  assert.deepEqual(readdirSync(out).sort(),['assets','drawing.csv',...OUTPUTS,...COM_FILES].sort());
+  assert.deepEqual(readdirSync(out).sort(),['assets','drawing.csv',...OUTPUTS].sort());
   assert.deepEqual(readdirSync(legacyAssets),[marker.split(/[\\/]/).pop()]);
   assert.equal(existsSync(join(ROOT,'src','adapters','browser')),false);
-  if(COM_FILES.length){
-   const dll=readFileSync(join(out,'WshHttpServer.dll'));
-   assert.equal(dll.toString('ascii',0,2),'MZ','published native DLL must be a PE file');
-   assert.ok(dll.length>100000,'native DLL must not be an empty placeholder');
-   const manifest=readFileSync(join(out,'WshHttpServer.manifest'),'utf8');
-   assert.match(manifest,/processorArchitecture="amd64"/);
-   assert.match(manifest,/WshHttpServer\.Server/);
-  }
   const classic=readFileSync(join(out,'FACInotFancy_cscript.js'),'ascii');validateClassicJScript(classic);
   assert.match(classic,/var faciBrowserBase64=/);
+  const dll=payload(classic,'faciHttpDllBase64'),manifest=payload(classic,'faciHttpManifestBase64');
+  assert.deepEqual(dll,readFileSync(join(ROOT,'assets','WshHttpServer.dll')));
+  assert.deepEqual(manifest,readFileSync(join(ROOT,'assets','WshHttpServer.manifest')));
+  assert.equal(dll.toString('ascii',0,2),'MZ');
+  assert.equal(dll.readUInt16LE(dll.readUInt32LE(60)+4),0x8664);
+  assert.ok(manifest.toString('utf8').includes('processorArchitecture="amd64"'));
+  assert.ok(manifest.toString('utf8').includes('WshHttpServer.Server'));
+  assert.ok(!readFileSync(join(out,'FACInotFancy_osascript.js'),'ascii').includes('faciHttpDllBase64'));
+  assert.ok(!readFileSync(join(ROOT,'build.ts'),'utf8').includes('spawnSync'),'TS build must not compile native sources');
+
   assert.match(classic,/resource\.browser_js\.decode/);
   assert.match(classic,/resource\.html\.decode/);
   assert.match(classic,/loadScript/);
@@ -69,7 +70,7 @@ test('Both native scripts embed exact HTML and both SVG byte streams, never copi
    assert.deepEqual(payload(code,'faciPsdBase64'),PSD_FIXTURE);
    assert.deepEqual(payload(code,'faciOctaveBase64'),OCTAVE_FIXTURE);
   }
-  assert.deepEqual(readdirSync(join(root,'output')).sort(),[...OUTPUTS,...COM_FILES].sort());
+  assert.deepEqual(readdirSync(join(root,'output')).sort(),[...OUTPUTS].sort());
   await buildRelease({referenceAssets:root,outputDir:join(root,'missing')});
   for(const file of OUTPUTS){
    const empty=readFileSync(join(root,'missing',file),'utf8');

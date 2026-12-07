@@ -36,26 +36,28 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
  mkdirSync(assets,{recursive:true});mkdirSync(outside);
  const name='FACInotFancy_'+mode+'.js',script=join(release,name);
  const outputDir=join(root,'fixture-build');await buildEmbeddedFixture(outputDir);copyFileSync(join(outputDir,name),script);
- if(windows)for(const comFile of ['WshHttpServer.dll','WshHttpServer.manifest'])copyFileSync(join(outputDir,comFile),join(release,comFile));
+ const cacheBase=join(root,'local appdata');mkdirSync(cacheBase);
+ const hostEnv={...nativeEnv,LOCALAPPDATA:cacheBase};
  prepare(assets);
  const workbook=gifWorkbook(true,true),xlsx=join(assets,'drawing.xlsx');writeFileSync(xlsx,workbook);
  const notePath=join(assets,'drawing.csv'),svg='<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="white"/></svg>';
  writeFileSync(join(assets,'Z_MACHINE','Z_MACHINE_'+DATE+'_+X_PSD.csv'),'x,y\n1,2\n');
- assert.deepEqual(readdirSync(release).sort(),['drawing.xlsx','A_MACHINE','Z_MACHINE',name,...(windows?['WshHttpServer.dll','WshHttpServer.manifest']:[])].sort());
+ assert.deepEqual(readdirSync(release).sort(),['drawing.xlsx','A_MACHINE','Z_MACHINE',name].sort());
  const executable=windows?join(process.env.SystemRoot||'C:\\Windows','System32','cscript.exe'):'/usr/bin/osascript';
  const args=windows?['//nologo','//E:JScript',script]:['-l','JavaScript',script];
- const run=(...extra:string[])=>{const r=spawnSync(executable,[...args,...extra],{env:nativeEnv,cwd:outside,encoding:'utf8',timeout:60000,windowsHide:true});assert.ifError(r.error);assert.equal(r.status,0,JSON.stringify({stdout:r.stdout,stderr:r.stderr}));assert.match(r.stdout+r.stderr,/OK/);};
+ const run=(...extra:string[])=>{const r=spawnSync(executable,[...args,...extra],{env:hostEnv,cwd:outside,encoding:'utf8',timeout:60000,windowsHide:true});assert.ifError(r.error);assert.equal(r.status,0,JSON.stringify({stdout:r.stdout,stderr:r.stderr}));assert.match(r.stdout+r.stderr,/OK/);};
  try{
   run('--check');
   if(windows){
    const system=process.env.SystemRoot||'C:\\Windows';
    for(const folder of ['System32','SysWOW64']){
     const exe=join(system,folder,'cscript.exe');if(!existsSync(exe))continue;
-    const r=spawnSync(exe,['//nologo','//E:JScript',script,'--check'],{env:nativeEnv,cwd:outside,encoding:'utf8',timeout:60000,windowsHide:true});
+    const r=spawnSync(exe,['//nologo','//E:JScript',script,'--check'],{env:hostEnv,cwd:outside,encoding:'utf8',timeout:60000,windowsHide:true});
     assert.ifError(r.error);assert.equal(r.status,0,folder+': '+r.stdout+' '+r.stderr);assert.match(r.stdout,/OK/);console.log(folder+' classic cscript --check: PASS');
    }
   }
   run('--sync-notes');
+  if(windows)assert.deepEqual(readdirSync(cacheBase),[],'check-only and notes commands must not extract or activate native DLL');
   assert.ok(readFileSync(notePath,'utf8').startsWith('\uFEFFA_MACHINE,'),'native CSV has no header');
   const first=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(first,[{folder:'A_MACHINE',timestamp:DATE,note:''},{folder:'Z_MACHINE',timestamp:DATE,note:''}]);
   first[1].note=MANUAL;writeFileSync(notePath,'\uFEFF文本框,时间,备注\r\n'+serializeNotes(first).slice(1));
@@ -64,7 +66,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
   run('--sync-notes');const second=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(second.map(r=>[r.folder,r.timestamp,r.note]),[['A_MACHINE',DATE,''],['Z_MACHINE',EARLIER,''],['Z_MACHINE',DATE,MANUAL]]);
   const before=readFileSync(notePath);run('--sync-notes');assert.deepEqual(readFileSync(notePath),before);
   rmSync(notePath); // prove normal startup creates sibling CSV too
-  const child=spawn(executable,[...args,'--no-browser','--port','0','--profile'],{env:nativeEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
+  const child=spawn(executable,[...args,'--no-browser','--port','0','--profile'],{env:hostEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
   let output='';child.stdout.on('data',b=>output+=String(b));child.stderr.on('data',b=>output+=String(b));
   try{
    const deadline=Date.now()+30000;let url:string|undefined;
@@ -92,13 +94,17 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
     console.log(mode+' embedded static resources match build inputs byte-for-byte; same-directory data without assets: PASS');
    }
    assert.equal(await (await get('/viewer/cad_viewer.js')).text(),resources.script);
-   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen','http.ready.total','resource.html.decode','resource.psd_svg.decode','resource.octave_svg.decode','resource.browser_js.decode',...(windows?['http.com.activation','http.http_sys.bind']:[]),...['zip.crc32.bench.rounds','zip.crc32.bench.xlsx.entries','zip.crc32.bench.xlsx.bytes','zip.crc32.bench.xlsx.baseline','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.slicing-by-8','zip.crc32.bench.xlsx.unroll-by-8']];
+   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen','http.ready.total','resource.html.decode','resource.psd_svg.decode','resource.octave_svg.decode','resource.browser_js.decode',...(windows?['http.com.extract','http.com.activation','http.http_sys.bind']:[]),...['zip.crc32.bench.rounds','zip.crc32.bench.xlsx.entries','zip.crc32.bench.xlsx.bytes','zip.crc32.bench.xlsx.baseline','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.slicing-by-8','zip.crc32.bench.xlsx.unroll-by-8']];
    const profileDeadline=Date.now()+30000;
    while(Date.now()<profileDeadline&&!phases.every(phase=>output.includes('[FACI PERF] '+profileHost+' '+phase+':')))await delay(25);
    for(const phase of phases)assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);
    if(windows){
     assert.ok(!output.includes('http.powershell.bootstrap'),'native HTTP profile must not report legacy PowerShell startup');
+    assert.ok(output.includes('[FACI PERF] cscript http.com.extract:'));
     assert.ok(output.includes('[FACI PERF] cscript http.com.activation:'));
+    const cache=join(cacheBase,'FACInotFancy-http'),versions=readdirSync(cache);
+    assert.equal(versions.length,1);assert.match(versions[0],/^[a-f0-9]{64}$/);
+    for(const file of ['WshHttpServer.dll','WshHttpServer.manifest'])assert.deepEqual(readFileSync(join(cache,versions[0],file)),readFileSync(new URL('../assets/'+file,import.meta.url)),'extracted '+file+' must equal embedded bytes');
     assert.ok(output.includes('[FACI PERF] cscript http.http_sys.bind:'));
    }
    const cat=await (await get('/viewer/cad-svg-catalog/0/2')).json();assert.equal(cat.time_descriptions[DATE],MANUAL);assert.ok(cat.pairs[DATE].X);
@@ -116,7 +122,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    const update=second.slice();update[2].note='原生 HTTP 备注';writeFileSync(notePath,serializeNotes(update));
    assert.equal((await (await get('/viewer/cad-svg-catalog/0/2')).json()).time_descriptions[DATE],'原生 HTTP 备注');
    assert.deepEqual(readFileSync(xlsx),workbook);assert.deepEqual(readdirSync(outside),[]);
-   assert.deepEqual(readdirSync(release).sort(),[name,'A_MACHINE','Z_MACHINE','drawing.xlsx','drawing.csv','drawing.json',...(windows?['WshHttpServer.dll','WshHttpServer.manifest']:[])].sort());
+   assert.deepEqual(readdirSync(release).sort(),[name,'A_MACHINE','Z_MACHINE','drawing.xlsx','drawing.csv','drawing.json'].sort());
    // Actual WebGL browser connected directly to the native Windows service.
    if(windows){
     const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -140,7 +146,7 @@ test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP
  const root=mkdtempSync(join(tmpdir(),'faci-regfree-'));
  const script=join(root,'FACInotFancy_cscript.js');
  copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);
- for(const name of ['WshHttpServer.dll','WshHttpServer.manifest'])copyFileSync(join(DIST,name),join(root,name));
+ const cacheBase=join(root,'local-appdata');mkdirSync(cacheBase);
  const source=readFileSync(script,'ascii');
  assert.match(source,/Microsoft\.Windows\.ActCtx/);
  assert.match(source,/WshHttpServer\.Server/);
@@ -151,7 +157,7 @@ test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP
  const addr=reserve.address();assert.ok(addr&&typeof addr!=='string');const port=addr.port;
  await new Promise<void>((resolve,reject)=>reserve.close(e=>e?reject(e):resolve()));
  const base='http://127.0.0.1:'+port;
- const env={...nativeEnv,PORT:String(port)};
+ const env={...nativeEnv,PORT:String(port),LOCALAPPDATA:cacheBase};
  const child=spawn(executable,['//B','//E:JScript',script,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
  try{
   let listening=false;
@@ -178,7 +184,27 @@ test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP
   try{await new Promise<void>((resolve,reject)=>{
    rebind.once('error',reject);rebind.listen(port,'127.0.0.1',resolve);
   });}finally{await new Promise<void>(r=>rebind.close(()=>r()));}
-  console.log('WScript RegFree HTTP.sys direct COM, secure response headers, redirect, port cleanup: PASS');
+  const cache=join(cacheBase,'FACInotFancy-http'),versions=readdirSync(cache);assert.equal(versions.length,1);
+  const dll=join(cache,versions[0],'WshHttpServer.dll'),manifest=join(cache,versions[0],'WshHttpServer.manifest');
+  const originalDll=readFileSync(dll),originalManifest=readFileSync(manifest);
+  const second=spawn(executable,['//B','//E:JScript',script,'--no-browser'],{cwd:root,env,stdio:'ignore',windowsHide:true});
+  try{
+   let warm=false;const deadline=Date.now()+30000;
+   while(Date.now()<deadline&&second.exitCode===null){
+    try{if((await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(800)})).status===200){warm=true;break;}}catch{}
+    await delay(100);
+   }
+   assert.ok(warm,'warm cache must support restarting with no DLL sibling');
+   assert.deepEqual(readdirSync(cache),versions,'same embedded payload must reuse the existing version cache');
+   assert.deepEqual(readFileSync(dll),originalDll);
+   assert.deepEqual(readFileSync(manifest),originalManifest);
+  }finally{if(second.exitCode===null&&second.signalCode===null){const exited=once(second,'exit');second.kill();await exited;}}
+  // Same-size corruption must not be silently activated.
+  const corrupt=Buffer.from(originalDll);corrupt[corrupt.length-1]^=1;writeFileSync(dll,corrupt);
+  const cscript=join(process.env.SystemRoot||'C:/Windows','System32','cscript.exe');
+  const rejected=spawnSync(cscript,['//nologo','//E:JScript',script,'--no-browser'],{cwd:root,env,encoding:'utf8',timeout:15000,windowsHide:true});
+  assert.ifError(rejected.error);assert.notEqual(rejected.status,0);assert.match(rejected.stdout+rejected.stderr,/cache integrity check failed/);
+  console.log('WScript RegFree HTTP.sys single-file, secure response headers, redirect, port cleanup, warm cache and corruption rejection: PASS');
  }finally{
   if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill();await exited;}
   rmSync(root,{recursive:true,force:true,maxRetries:15,retryDelay:200});

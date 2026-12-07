@@ -33,10 +33,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: FACInotFancy-Windows-x64-RegFree-COM
-          path: |
-            dist/FACInotFancy_cscript.js
-            dist/WshHttpServer.dll
-            dist/WshHttpServer.manifest
+          path: dist/FACInotFancy_cscript.js
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
