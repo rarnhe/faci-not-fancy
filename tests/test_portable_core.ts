@@ -6,7 +6,7 @@ import {utf8,utf8Text,base64,unbase64,sha256} from '../src/shared/binary.ts';
 import {inflateRaw,unzipPackage} from '../src/shared/zip.ts';
 import {exactAdd,exactSub,exactMul,roundRatio} from '../src/shared/exact-integer.ts';
 import {parsePackage} from '../src/core/xlsx_spatial.ts';
-import {createNodeXmlPort} from '../src/adapters/dom-xml.ts';
+import {createNodeXmlPort} from '../src/adapters/node-xml.ts';
 import {parseHttpRequest,readHttpRequest,wireResponse} from '../src/shared/http-wire.ts';
 import {json} from '../src/core/application.ts';
 import {gifWorkbook,zip} from './gif_workbook_fixture.ts';
