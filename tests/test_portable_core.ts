@@ -28,6 +28,22 @@ test('sliceBytes uses zero-copy Uint8Array views and native Array.slice copies',
  assert.equal(crc32(utf8('123456789')),0xcbf43926,'CRC32 remains standard after changing byte slicing');
  assert.equal(crc32([49,50,51,52,53,54,55,56,57]),0xcbf43926);
 });
+
+test('production Slicing-by-8 CRC32 matches the bitwise reference for empty, aligned and non-aligned byte lengths',()=>{
+ const reference=(data:ArrayLike<number>)=>{let crc=0xffffffff;for(let i=0;i<data.length;i++){crc^=data[i];for(let bit=0;bit<8;bit++)crc=crc>>>1^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;};
+ assert.equal(crc32([]),0);
+ assert.equal(crc32(new Uint8Array(0)),0);
+ assert.equal(crc32(utf8('123456789')),0xcbf43926);
+ const lengths=[1,2,3,4,5,6,7,8,9,10,15,16,17,23,24,25,31,32,33,63,64,65,255,256,257,1023,1024,1025,65535,65536,65537];
+ for(const length of lengths){
+  const typed=new Uint8Array(length),plain:number[]=[];
+  for(let i=0;i<length;i++){const value=(i*73+length*19+(i>>>3))&255;typed[i]=value;plain.push(value);}
+  const expected=reference(plain);
+  assert.equal(crc32(plain),expected,'plain Array length '+length);
+  assert.equal(crc32(typed),expected,'Uint8Array length '+length);
+ }
+});
+
 test('portable byte codecs and SHA256 match native Node reference',()=>{
  for(const text of ['', '中文,😀\r\n\ufeff','\u0000\u007f\u0080\u0800𐐷']){
   assert.deepEqual(Buffer.from(utf8(text)),Buffer.from(text));assert.equal(utf8Text(utf8(text)),text);
