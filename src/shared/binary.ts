@@ -40,9 +40,17 @@ export function utf8Text(data:Bytes):string{
  }
  pieces.push(s);return pieces.join('');
 }
+/**
+ * Return a bounded byte range.
+ * Typed arrays use a zero-copy view; classic JScript's number[] uses the
+ * engine-native Array.slice copy because WSH has no TypedArray support.
+ * Callers must treat Uint8Array results as read-only views of the source.
+ */
 export function sliceBytes(data:Bytes,start:number,end:number):Bytes{
  if(start<0||end<start||end>data.length)throw Error('Byte range outside input');
- const out=bytes(end-start);for(let i=0;i<out.length;i++)out[i]=data[start+i];return out;
+ if(typeof Uint8Array!=='undefined'&&data instanceof Uint8Array)
+  return data.subarray(start,end);
+ return (data as number[]).slice(start,end);
 }
 const crcTable:number[]=[];
 for(let i=0;i<256;i++){let c=i;for(let j=0;j<8;j++)c=c>>>1^((c&1)?0xedb88320:0);crcTable.push(c);}
