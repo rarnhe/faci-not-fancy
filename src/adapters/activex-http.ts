@@ -42,11 +42,11 @@ function createNativeTransport(port:number,diagnostics?:Diagnostics):NativeTrans
  if(!server.IsRunning)throw Error('RegFree COM HTTP.sys server did not enter running state');
  return {actCtx,server,port:selected};
 }
-export function prepareActiveXHttp(port:number,diagnostics?:Diagnostics){
+export function prepareRegFreeHttp(port:number,diagnostics?:Diagnostics){
  if(prepared)throw Error('HTTP.sys transport already prepared');
  prepared=createNativeTransport(port,diagnostics);
 }
-export function cancelActiveXHttpPreparation(){
+export function cancelRegFreeHttpPreparation(){
  const active=prepared;prepared=null;
  if(active)active.server.Stop();
 }
@@ -73,7 +73,7 @@ function sendResponse(req:any,response:HttpResponse){
  const sent=req.SendBase64(response.status,base64(response.body),contentType,headers);
  if(!sent)throw Error('HTTP.sys SendBase64 failed');
 }
-export function serveActiveXHttp(port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:Diagnostics){
+export function serveRegFreeHttp(port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:Diagnostics){
  const active=prepared||createNativeTransport(port,diagnostics);
  prepared=null;
  const server=active.server;
