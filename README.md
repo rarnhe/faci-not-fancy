@@ -27,10 +27,12 @@ npm install
 ```text
 dist/
 ├── FACInotFancy_osascript.js
-└── FACInotFancy_cscript.js
+├── FACInotFancy_cscript.js
+├── WshHttpServer.dll       # Windows x64，RegFree COM / HTTP.sys
+└── WshHttpServer.manifest  # Windows x64，免注册清单
 ```
 
-`npm run build` 只生成上述两个独立 JS 文件。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，Node 运行时读取文件，JXA 和 WSH 构建时均将其原始字节及 assets/PSD_base.svg、assets/1-3-Octave_base.svg 以 Base64 内嵌；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建不再创建 dist/assets，也不复制或覆盖工程数据；旧 dist/assets 若存在则保留。
+`npm run build` 在 macOS/Linux 生成两个独立 JS 文件；在 Windows 额外使用 CMake + MSVC x64 编译并发布 `WshHttpServer.dll` 和 `WshHttpServer.manifest`。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，Node 运行时读取文件，JXA 和 WSH 构建时均将其原始字节及 assets/PSD_base.svg、assets/1-3-Octave_base.svg 以 Base64 内嵌；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建不再创建 dist/assets，也不复制或覆盖工程数据；旧 dist/assets 若存在则保留。
 
 macOS：
 ```sh
@@ -52,13 +54,14 @@ cscript //nologo //E:JScript dist\FACInotFancy_cscript.js
 └── BODYv2/               # 实际测点 SVG / CSV
 ```
 
-Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证实际 System32 / SysWOW64 cscript（存在时）。也可使用 wscript.exe 双击运行。Windows 使用系统自带 Windows PowerShell/.NET TcpListener 作为纯 loopback TCP 字节传输适配器（嵌入脚本中；不分发 .ps1、不调用 Node、不需要安装第三方运行时）。WSH 通过 Run(command, 0, false) 隐藏启动 PowerShell，并用 WinHttpRequest 与独立的随机本地控制端口交换请求及响应，控制端口需要会话令牌；不使用 Exec 或标准输入输出管道。退出时代理通过父进程检测或心跳超时清理；所有 HTTP 路由、ZIP、XML、整数计算、JSON、CSV、数据访问由 WSH JavaScript 执行。macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程；XML 使用 Foundation NSXMLDocument（禁用 DTD、外部实体和 XInclude），不再内嵌 xmldom。Node 仍使用 xmldom，Windows 仍使用 MSXML。若 Windows 企业策略禁用 PowerShell 或 COM，该宿主不能运行。
+Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证 System32 / SysWOW64 的 `--check`（只有 System32 x64 可以加载 COM DLL），并执行真实 RegFree COM HTTP.sys 测试和原生 CTest。也可使用 wscript.exe 双击运行。Windows 使用仓库内 `native/wsh-http/` 的 C++ HTTP.sys v2 COM 工程，通过 `Microsoft.Windows.ActCtx` + 清单进行免注册 DLL 加载，不调用 PowerShell、不运行子进程、不使用 WinHTTP IPC 或临时握手文件。原生 DLL 直接提供 HTTP.sys 请求队列；WSH 通过 `NextRequest` 调用既有 TypeScript HTTP handler，使用扩展 `SendBase64` 发送二进制内存资源和明确允许的安全响应头。`StaticRoot` 始终为空，工程数据由原本路由决定是否可访问。要求 64 位 System32 Cscript/Wscript，不使用 SysWOW64；HTTP.sys URL 前缀可能需要管理员运行或 URL ACL，例如 `netsh http add urlacl url=http://127.0.0.1:8888/ user=%USERNAME%`（管理员终端执行一次）。复制发布版本时必须同时复制两个 Windows COM 文件与 JS。
+macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程；XML 使用 Foundation NSXMLDocument（禁用 DTD、外部实体和 XInclude），不再内嵌 xmldom。Node 仍使用 xmldom，Windows 仍使用 MSXML。若 Windows 企业策略禁用 COM/HTTP.sys 或未授予 URL 前缀绑定权限，该宿主不能运行。
 
-均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes、--profile。添加 --profile（或设置 FACI_PROFILE=1）可输出统一的启动阶段耗时；Node 输出浏览器 bundle 构建、XLSX 读取/ZIP 解压/XML 几何解析、备注同步及 HTTP 就绪耗时，JXA/WSH 额外在首次请求时报告内嵌 HTML、浏览器脚本和参考 SVG 的延迟 Base64 解码耗时。工作簿 ZIP 解压完成后，profile 还会使用本次真实 XLSX 中所有已解压 ZIP 成员数据，对比原始 CRC32、Slicing-by-4、Slicing-by-8 和 Loop Unrolling-by-8；每种算法执行三轮、按耗时中位数输出。该基准仅用于诊断，不参与 ZIP 校验，也不计入 startup.total；生产 ZIP 校验使用 Slicing-by-8，profile 中的 baseline 保留原始逐字节算法作为对照。 WSH 的 HTTP 计时区分 `http.prepare.wall`（包含 profile 诊断工作的主机准备墙钟时间）与 `http.prepare.elapsed`（扣除诊断工作后的主机准备时间）；`http.ready.detect.wall` 是实际墙钟时间，`http.ready.detect` 按主机准备与 PowerShell 子进程启动的并行关键路径计算，`http.ready.wait` 仅表示主机准备结束后的实际阻塞等待。`startup.total` 会补回被诊断工作遮蔽的子进程关键路径耗时。该计时修正不改变 HTTP 启动架构。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
+均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes、--profile。添加 --profile（或设置 FACI_PROFILE=1）可输出统一的启动阶段耗时；Node 输出浏览器 bundle 构建、XLSX 读取/ZIP 解压/XML 几何解析、备注同步及 HTTP 就绪耗时，JXA/WSH 额外在首次请求时报告内嵌 HTML、浏览器脚本和参考 SVG 的延迟 Base64 解码耗时。工作簿 ZIP 解压完成后，profile 还会使用本次真实 XLSX 中所有已解压 ZIP 成员数据，对比原始 CRC32、Slicing-by-4、Slicing-by-8 和 Loop Unrolling-by-8；每种算法执行三轮、按耗时中位数输出。该基准仅用于诊断，不参与 ZIP 校验，也不计入 startup.total；生产 ZIP 校验使用 Slicing-by-8，profile 中的 baseline 保留原始逐字节算法作为对照。 WSH 的 `http.com.activation` 与 `http.http_sys.bind` 分别记录 COM 激活和 HTTP.sys 绑定阶段；PowerShell 子进程相关阶段不再存在。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
 
 ### 浏览器与宿主生命周期
 
-默认 Node、JXA、WSH 共用页面生命周期：首次启动等待页面注册 60 秒；每个页面拥有独立 session ID，每 5 秒发心跳，切换可见状态时也更新；pagehide 使用 sendBeacon 通知关闭。最后一个页面关闭后保留 3 秒宽限期，刷新或新页面注册会取消退出；丢失关闭通知时，120 秒无心跳自动退出。页面后台定时器长时间冻结仍可能造成超时退出。WSH 通过既有认证控制接口 /stop 停止隐藏 PowerShell，再退出宿主；JXA 关闭 socket，Node 关闭 HTTP server。--no-browser 保持原来的常驻模式；--no-open 仅不自动打开浏览器，仍执行页面生命周期。不会自动终止占用端口的其他进程，也不实现重复启动复用。
+默认 Node、JXA、WSH 共用页面生命周期：首次启动等待页面注册 60 秒；每个页面拥有独立 session ID，每 5 秒发心跳，切换可见状态时也更新；pagehide 使用 sendBeacon 通知关闭。最后一个页面关闭后保留 3 秒宽限期，刷新或新页面注册会取消退出；丢失关闭通知时，120 秒无心跳自动退出。页面后台定时器长时间冻结仍可能造成超时退出。WSH 调用原生 COM `server.Stop()` 关闭 HTTP.sys 请求队列并释放端口；JXA 关闭 socket，Node 关闭 HTTP server。--no-browser 保持原来的常驻模式；--no-open 仅不自动打开浏览器，仍执行页面生命周期。不会自动终止占用端口的其他进程，也不实现重复启动复用。
 
 ### 分层
 
