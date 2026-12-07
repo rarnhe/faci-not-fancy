@@ -96,7 +96,11 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    while(Date.now()<profileDeadline&&!phases.every(phase=>output.includes('[FACI PERF] '+profileHost+' '+phase+':')))await delay(25);
    for(const phase of phases)assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);
    if(windows){
-    const metric=(name:string)=>{const match=new RegExp('\\[FACI PERF\\] cscript '+name.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\   for(const phase of phases)assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);')+': ([0-9.]+) ms').exec(output);assert.ok(match,'missing numeric HTTP metric '+name);return Number(match[1]);};
+    const metric=(name:string)=>{
+     const line=output.split('\\n').find(value=>value.startsWith('[FACI PERF] cscript '+name+': '));
+     assert.ok(line,'missing numeric HTTP metric '+name);
+     return Number(line!.slice(('[FACI PERF] cscript '+name+': ').length).split(' ')[0]);
+    };
     const prepareWall=metric('http.prepare.wall'),prepareElapsed=metric('http.prepare.elapsed');
     const readyWall=metric('http.ready.detect.wall'),readyEffective=metric('http.ready.detect');
     const readyWait=metric('http.ready.wait'),firstInstruction=metric('http.process.first_instruction');
