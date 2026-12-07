@@ -29,7 +29,7 @@ test('portable DEFLATE decodes stored, fixed and dynamic streams with strict bou
    assert.throws(()=>inflateRaw(compressed,input.length+1));
   }
  }
- const xml=createDomXmlPort(),a=parsePackage(unzipPackage(gifWorkbook(true)),xml),b=parsePackage(unzipPackage(gifWorkbook(true,true)),xml);
+ const xml=createNodeXmlPort(),a=parsePackage(unzipPackage(gifWorkbook(true)),xml),b=parsePackage(unzipPackage(gifWorkbook(true,true)),xml);
  assert.deepEqual(a,b);
  const bad=zip(new Map([['xl/workbook.xml',Buffer.from('valid')]]));bad[30+'xl/workbook.xml'.length]^=1;assert.throws(()=>unzipPackage(bad),/CRC/);
  assert.throws(()=>unzipPackage(Buffer.from('not a ZIP')));
