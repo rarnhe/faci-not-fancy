@@ -38,8 +38,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
  mkdirSync(assets,{recursive:true});mkdirSync(outside);
  const name='FACInotFancy_'+mode+'.js',script=join(release,name);
  const outputDir=join(root,'fixture-build');await buildEmbeddedFixture(outputDir);copyFileSync(join(outputDir,name),script);
- const nativeDir=join(root,'native components');
- const manifestPath=windows?copyNativePair(nativeDir):'';
+ const manifestPath=windows?copyNativePair(release):'';
  const cacheBase=join(root,'local appdata');mkdirSync(cacheBase);
  const hostEnv={...nativeEnv,LOCALAPPDATA:cacheBase};
  prepare(assets);
@@ -70,7 +69,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
   run('--sync-notes');const second=parseNotes(readFileSync(notePath,'utf8'));assert.deepEqual(second.map(r=>[r.folder,r.timestamp,r.note]),[['A_MACHINE',DATE,''],['Z_MACHINE',EARLIER,''],['Z_MACHINE',DATE,MANUAL]]);
   const before=readFileSync(notePath);run('--sync-notes');assert.deepEqual(readFileSync(notePath),before);
   rmSync(notePath); // prove normal startup creates sibling CSV too
-  const child=spawn(executable,[...args,...(windows?[manifestPath]:[]),'--no-browser','--port','0','--profile'],{env:hostEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
+  const child=spawn(executable,[...args,'--no-browser','--port','0','--profile'],{env:hostEnv,cwd:outside,stdio:['ignore','pipe','pipe'],windowsHide:true});
   let output='';child.stdout.on('data',b=>output+=String(b));child.stderr.on('data',b=>output+=String(b));
   try{
    const deadline=Date.now()+30000;let url:string|undefined;
@@ -108,7 +107,7 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
     assert.ok(!output.includes('http.com.extract'));
     assert.ok(output.includes('[FACI PERF] cscript http.com.activation:'));
     assert.deepEqual(readdirSync(cacheBase),[],'external COM must not extract or cache native files');
-    for(const file of nativeFiles)assert.deepEqual(readFileSync(join(nativeDir,file)),readFileSync(join(DIST,file)),'native component must remain unchanged: '+file);
+    for(const file of nativeFiles)assert.deepEqual(readFileSync(join(release,file)),readFileSync(join(DIST,file)),'auto-discovered native component must remain unchanged: '+file);
     assert.ok(output.includes('[FACI PERF] cscript http.http_sys.bind:'));
    }
    const cat=await (await get('/viewer/cad-svg-catalog/0/2')).json();assert.equal(cat.time_descriptions[DATE],MANUAL);assert.ok(cat.pairs[DATE].X);
@@ -204,14 +203,18 @@ test('Windows RegFree COM runs in-process under hidden WScript and releases HTTP
    assert.deepEqual(readFileSync(dll),originalDll);
    assert.deepEqual(readFileSync(manifest),originalManifest);
   }finally{if(second.exitCode===null&&second.signalCode===null){const exited=once(second,'exit');second.kill();await exited;}}
-  // Explicit path is required; missing and mismatched components must fail before activation.
+  // Explicit paths remain supported; automatic discovery is covered by the
+  // real server launch above. Missing and mismatched components fail closed.
   const cscript=join(process.env.SystemRoot||'C:/Windows','System32','cscript.exe');
   const reject=(args:string[],message:RegExp)=>{
    const r=spawnSync(cscript,['//nologo','//E:JScript',script,...args,'--no-browser'],{cwd:root,env,encoding:'utf8',timeout:15000,windowsHide:true});
    assert.ifError(r.error);assert.notEqual(r.status,0);assert.match(r.stdout+r.stderr,message);
   };
-  reject([],/explicit WshHttpServer\.manifest path/);
   reject([join(root,'missing.manifest')],/HTTP manifest not found/);
+  const noManifest=join(root,'without manifest');mkdirSync(noManifest);
+  const noManifestScript=join(noManifest,'FACInotFancy_cscript.js');copyFileSync(script,noManifestScript);
+  const missing=spawnSync(cscript,['//nologo','//E:JScript',noManifestScript,'--no-browser'],{cwd:root,env,encoding:'utf8',timeout:15000,windowsHide:true});
+  assert.ifError(missing.error);assert.notEqual(missing.status,0);assert.match(missing.stdout+missing.stderr,/No \.manifest file found beside FACInotFancy_cscript\.js/);
   const bad=join(root,'bad native');mkdirSync(bad);const badManifest=join(bad,'WshHttpServer.manifest');
   writeFileSync(badManifest,originalManifest);
   reject([badManifest],/HTTP DLL not found/);

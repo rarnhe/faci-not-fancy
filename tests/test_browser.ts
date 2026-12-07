@@ -153,8 +153,8 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
    const subfab=page.locator('#subfab-stage .cad-context-menu');
    const rightClick=async(index:number)=>page.mouse.click(points[index].x,points[index].y,{button:'right'});
 
-   // A delayed empty response must fill the already-visible 148x34 surface
-   // without a placeholder, second visibility transition, resize or movement.
+   // A delayed empty response must not create a visible popup. The completed
+   // response is inserted before the menu becomes visible exactly once.
    let releaseEmpty!:()=>void,signalEmpty!:()=>void;
    const emptyPending=new Promise<void>(r=>{releaseEmpty=r;});
    const emptyStarted=new Promise<void>(r=>{signalEmpty=r;});
@@ -175,17 +175,17 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
     });
    });
    try{
-    await rightClick(0);await fab.waitFor({state:'visible'});await emptyStarted;
-    assert.equal(await fab.textContent(),'','loading must not display a placeholder');
+    await rightClick(0);await emptyStarted;
+    assert.equal(await fab.isVisible(),false,'popup must remain hidden until catalog search completes');
+    assert.equal(await fab.textContent(),'','loading must not create a visible placeholder');
     assert.equal(await fab.locator('.cad-menu-status').count(),0);
     const original=await fab.elementHandle();assert.ok(original);
-    const before=await fab.boundingBox();assert.ok(before);
-    assert.ok(before.width>=148&&before.height>=34);
+    assert.equal(await fab.boundingBox(),null,'hidden popup must have no rendered geometry');
     releaseEmpty();
     await fab.getByText('无可用测试结果',{exact:true}).waitFor({state:'visible'});
     await page.waitForTimeout(30);
     assert.equal(await fab.evaluate((el,node)=>el===node,original),true,'the same menu element must be reused');
-    assert.deepEqual(await fab.boundingBox(),before,'empty result must not resize or move the menu');
+    const completed=await fab.boundingBox();assert.ok(completed&&completed.width>=148&&completed.height>=34);
     assert.equal(await page.evaluate(()=> (window as any).__menuVisibilityChanges),1,
       'the menu must become visible exactly once');
     await original.dispose();
@@ -220,7 +220,8 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
    assert.deepEqual(await axis.locator('button').allTextContents(),['X','Y','Z']);
    await page.keyboard.press('Escape');
 
-   // A later right-click invalidates the earlier pending request globally.
+   // A later right-click invalidates the earlier pending request globally;
+   // neither popup is shown until its own lookup has completed.
    let releaseRace!:()=>void,signalFirst!:()=>void;
    const racePending=new Promise<void>(r=>{releaseRace=r;});
    const firstStarted=new Promise<void>(r=>{signalFirst=r;});
@@ -230,9 +231,11 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
     else await route.fulfill({json:{dates:[]}});
    });
    try{
-    await rightClick(0);await fab.waitFor({state:'visible'});await firstStarted;
+    await rightClick(0);await firstStarted;
+    assert.equal(await fab.isVisible(),false,'first pending lookup must remain hidden');
     await rightClick(1);
     await subfab.getByText('无可用测试结果',{exact:true}).waitFor();
+    assert.equal(await subfab.isVisible(),true,'second popup appears only after its result is ready');
     releaseRace();await page.waitForTimeout(50);
     assert.equal(await fab.isVisible(),false,'stale first menu must stay closed');
     assert.equal(await subfab.getByText('无可用测试结果',{exact:true}).count(),1,

@@ -649,10 +649,9 @@ async function openContextMenu(layer,clientX,clientY,selectedObject) {
   menu.style.top=((clientY-bounds.top)/pageZoom)+'px';
   menu.replaceChildren();
   menu.title='';
-  // Show the final-size menu immediately. The asynchronous lookup only
-  // changes its contents; it never opens or repositions the empty surface.
-  menu.hidden=false;
-  keepMenuInStage(layer);
+  // Keep the popup completely hidden while the catalog is being searched.
+  // The menu is populated first and shown once, with its final content.
+  menu.hidden=true;
   try {
     const index=layer.objects.indexOf(selectedObject);
     const response=await fetch('./cad-svg-catalog/'+layer.layerIndex+'/'+index,
@@ -663,11 +662,12 @@ async function openContextMenu(layer,clientX,clientY,selectedObject) {
     }
     const catalog=await response.json();
     if(layer.menu.requestId!==id) return;
+    const content=document.createDocumentFragment();
     if(!catalog.dates?.length) {
       const empty=document.createElement('div');
       empty.className='cad-menu-status';
       empty.textContent='无可用测试结果';
-      menu.append(empty);
+      content.append(empty);
     } else {
       for(const date of catalog.dates) {
         const button=document.createElement('button');
@@ -689,11 +689,13 @@ async function openContextMenu(layer,clientX,clientY,selectedObject) {
           button.setAttribute('aria-expanded','true');
           showAxisSubmenu(layer,button,date,catalog);
         });
-        menu.append(button);
+        content.append(button);
       }
     }
-    // Multiple dates can grow the menu. Clamp only if that growth would
-    // actually cross the stage edge; otherwise retain the original position.
+    if(layer.menu.requestId!==id) return;
+    menu.replaceChildren(content);
+    menu.hidden=false;
+    // Position only after the completed result has established its final size.
     keepMenuInStage(layer);
   } catch(error) {
     if(layer.menu.requestId!==id) return;
@@ -702,6 +704,7 @@ async function openContextMenu(layer,clientX,clientY,selectedObject) {
     failure.className='cad-menu-status';
     failure.textContent='SVG 日期查询失败：'+error.message;
     menu.replaceChildren(failure);
+    menu.hidden=false;
     keepMenuInStage(layer);
   }
 }

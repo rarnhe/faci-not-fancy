@@ -12,7 +12,7 @@ let prepared:NativeTransport|null=null;
 const prefix=(port:number)=>'http://127.0.0.1:'+port+'/';
 function validateNativeManifest(path:string,diagnostics?:Diagnostics):string{
  const started=Date.now(),fso=new ActiveXObject('Scripting.FileSystemObject');
- if(!path)throw Error('HTTP requires an explicit WshHttpServer.manifest path as the first script argument');
+ if(!path)throw Error('HTTP requires a WshHttpServer.manifest path beside the script or as the first script argument');
  const manifest=String(fso.GetAbsolutePathName(path));
  if(!/\.manifest$/i.test(manifest)||!fso.FileExists(manifest))throw Error('HTTP manifest not found: '+manifest);
  const dll=String(fso.BuildPath(fso.GetParentFolderName(manifest),'WshHttpServer.dll'));

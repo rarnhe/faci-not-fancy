@@ -24,6 +24,18 @@ try{
  // The published native RegFree COM manifest selects amd64. Check-only and
  // note-sync commands do not load the COM server and still work on x86 WSH.
  const requiresHttp=args.indexOf('--check')<0&&args.indexOf('--sync-notes')<0;
+ // Double-click / no-argument launch: use the first .manifest beside this
+ // script. An explicitly supplied manifest path always takes precedence.
+ if(requiresHttp&&!manifest){
+  const files=new Enumerator(fso.GetFolder(assets).Files);
+  for(;!files.atEnd();files.moveNext()){
+   const file=files.item();
+   if(String(fso.GetExtensionName(file.Name)).toLowerCase()==='manifest'){
+    manifest=String(file.Path);break;
+   }
+  }
+  if(!manifest)throw Error('No .manifest file found beside FACInotFancy_cscript.js: '+assets);
+ }
  if(requiresHttp&&String(env.Item('PROCESSOR_ARCHITECTURE')||'').toLowerCase()==='x86')
   throw Error('WshHttpServer.dll requires 64-bit Cscript/Wscript (System32), not SysWOW64');
  const output=runHost(args,{
