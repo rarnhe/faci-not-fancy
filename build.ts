@@ -79,7 +79,7 @@ export async function buildRelease(options:{referenceAssets?:string;outputDir?:s
  await build({...common,entryPoints:['src/hosts/jxa.ts'],outfile:jxaPath,target:'es2020',globalName:'FaciJxa',define,
   banner:{js:payload},footer:{js:'function run(argv) { return FaciJxa.run(argv); }'}});
  if(process.platform!=='win32')await chmod(jxaPath,0o755);
- const legacy=await readFile(join(ROOT,'src/adapters/wsh-legacy.js'),'utf8');
+ const legacy=await readFile(join(ROOT,'src/hosts/wsh-legacy.js'),'utf8');
  const linked=await build({...common,entryPoints:['src/hosts/wsh.ts'],write:false,target:'es5',charset:'ascii',
   define,plugins:[{name:'legacy-jscript',setup(api){
    api.onLoad({filter:/\.ts$/},async(args)=>({contents:ts.transpileModule(await readFile(args.path,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES5,module:ts.ModuleKind.ESNext}}).outputText,loader:'js'}));
