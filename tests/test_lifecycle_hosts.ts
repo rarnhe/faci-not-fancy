@@ -14,8 +14,8 @@ const ROOT=fileURLToPath(new URL('../',import.meta.url)),DIST=join(ROOT,'dist');
 const win=process.platform==='win32',mac=process.platform==='darwin';
 const modes=['node',...(win?['wscript']:mac?['osascript']:[])];
 const system=process.env.SystemRoot||'C:\\Windows';
-async function waitFor<T>(fn:()=>T|undefined,ms:number,message:string):Promise<T>{
- const until=Date.now()+ms;while(Date.now()<until){const v=fn();if(v!==undefined)return v;await delay(100);}throw Error(message);
+async function waitFor<T>(fn:()=>T|undefined|Promise<T|undefined>,ms:number,message:string):Promise<T>{
+ const until=Date.now()+ms;while(Date.now()<until){const v=await fn();if(v!==undefined)return v;await delay(100);}throw Error(message);
 }
 async function rebind(port:number){
  const s=createServer();await new Promise<void>((resolve,reject)=>{s.once('error',reject);s.listen(port,'127.0.0.1',resolve);});
@@ -24,23 +24,30 @@ async function rebind(port:number){
 for(const mode of modes)test(mode+' auto-exits after last page, preserves refresh/multiple pages and releases the same port',{timeout:90000},async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-lifecycle-host-')),assets=join(root,'assets'),temp=join(root,'tmp');
  mkdirSync(temp);if(mode==='node'){mkdirSync(assets);}
- const env:NodeJS.ProcessEnv={...process.env,TEMP:temp,TMP:temp,PORT:'0',FACI_ASSETS:assets};
+ let nativePort=0;
+ if(mode==='wscript'){
+  const reserve=createServer();
+  await new Promise<void>((resolve,reject)=>{reserve.once('error',reject);reserve.listen(0,'127.0.0.1',resolve);});
+  const address=reserve.address();assert.ok(address&&typeof address!=='string');nativePort=address.port;
+  await new Promise<void>((resolve,reject)=>reserve.close(e=>e?reject(e):resolve()));
+ }
+ const env:NodeJS.ProcessEnv={...process.env,TEMP:temp,TMP:temp,PORT:String(nativePort),FACI_ASSETS:assets};
  delete env.FACI_NO_BROWSER;if(mode!=='node')delete env.FACI_ASSETS;
  let exe:string,args:string[];
  if(mode==='node'){exe=process.execPath;args=[join(ROOT,'src','hosts','node.ts')];}
- else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_cscript.js');copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);args=['//B','//E:JScript',script];}
+ else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_cscript.js');copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);for(const file of ['WshHttpServer.dll','WshHttpServer.manifest'])copyFileSync(join(DIST,file),join(root,file));args=['//B','//E:JScript',script];}
  else{exe='/usr/bin/osascript';const script=join(root,'FACInotFancy_'+mode+'.js');copyFileSync(join(DIST,'FACInotFancy_'+mode+'.js'),script);args=['-l','JavaScript',script];}
  const child=spawn(exe,[...args,'--no-open'],{cwd:ROOT,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
- let output='',proxy:{pid:number;port:number}|undefined,folder:string|undefined;
+ let output='';
  child.stdout.on('data',b=>output+=String(b));child.stderr.on('data',b=>output+=String(b));
  try{
-  const port=await waitFor(()=>{
+  const port=await waitFor(async()=>{
    if(child.exitCode!==null)throw Error('Host exited: '+output);
    if(mode==='wscript'){
-    for(const name of readdirSync(temp)){
-     const p=join(temp,name,'ready.json');if(name.startsWith('faci-http-')&&existsSync(p)){const info=JSON.parse(readFileSync(p,'utf8'));proxy=info;folder=join(temp,name);return Number(info.port);}
-    }
-   }else{const m=output.match(/http:\/\/127\.0\.0\.1:(\d+)\/viewer\/index\.html/);if(m)return Number(m[1]);}
+    try{const response=await fetch('http://127.0.0.1:'+nativePort+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(800)});
+     if(response.status===200)return nativePort;
+    }catch{}
+   }else{const match=output.match(/http:\\/\\/127\\.0\\.0\\.1:(\\d+)\\/viewer\\/index\\.html/);if(match)return Number(match[1]);}
   },35000,'host not ready: '+mode);
   const base='http://127.0.0.1:'+port;
   const ping=async()=>{const r=await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(10000)});assert.equal(r.status,200);};
@@ -107,12 +114,10 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
   await waitFor(()=>child.exitCode!==null||child.signalCode!==null?true:undefined,12000,'host did not auto-exit');
   assert.equal(child.exitCode,0,output);
   // Prove another process can bind the exact same port, not just a failed GET.
-  if(proxy){await waitFor(()=>{try{process.kill(proxy!.pid,0);return undefined;}catch{return !existsSync(folder!)?true:undefined;}},10000,'proxy or rendezvous survived graceful exit');}
   await rebind(port);
   console.log(mode+' released port '+port+' after last page ('+(Date.now()-closedAt)+' ms)');
  }finally{
   if(child.exitCode===null&&child.signalCode===null){const exit=once(child,'exit');child.kill();await exit;}
-  if(proxy){try{process.kill(proxy.pid);}catch{}}
   rmSync(root,{recursive:true,force:true,maxRetries:15,retryDelay:200});
  }
 });
