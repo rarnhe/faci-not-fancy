@@ -124,3 +124,13 @@ test('diagnostic-only CRC benchmark is excluded from startup total',()=>{
  const total=Number(/startup.total: ([0-9]+) ms/.exec(lines[0])?.[1]);
  assert.ok(total<25,'diagnostic-only work must not inflate startup.total: '+lines.join('\\n'));
 });
+
+test('startup total restores child-process time hidden by overlapping diagnostic work',()=>{
+ const lines:string[]=[],diagnostics=new StartupDiagnostics('cscript',true,line=>lines.push(line));
+ diagnostics.measureDiagnostic(()=>{const until=Date.now()+30;while(Date.now()<until){};});
+ diagnostics.addConcurrentElapsedCorrection(15);
+ diagnostics.report();
+ const total=Number(/startup.total: ([0-9]+) ms/.exec(lines[0])?.[1]);
+ assert.ok(total>=15,'concurrent child startup must remain on the startup critical path: '+lines.join('\\n'));
+ assert.ok(total<30,'diagnostic-only work must remain excluded from startup total: '+lines.join('\\n'));
+});
