@@ -67,7 +67,7 @@ test('Node startup profile reports XLSX read, ZIP, parse, notes and HTTP-ready s
    serve(_port,_handler,ready){ready(8765);},open(){},log(){},diagnostics
   });
   assert.equal(out,'OK');
-  for(const phase of ['arguments.parse','workspace.select','xlsx.read','zip.unpack','xlsx.parse','notes.sync','http.listen'])
+  for(const phase of ['arguments.parse','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen'])
    assert.ok(lines.some(line=>line.includes(' '+phase+':')),phase+' missing from '+lines.join('\n'));
  }finally{rmSync(root,{recursive:true,force:true});}
 });
