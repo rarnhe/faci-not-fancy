@@ -32,4 +32,4 @@ try{
   open(url){shell.Run('rundll32.exe url.dll,FileProtocolHandler '+url,1,false);}
  });
  if(consoleHost)log(output);else if(args.indexOf('--check')>=0||args.indexOf('--sync-notes')>=0)WScript.Echo(output);
-}catch(e){const message='FACI WSH: '+String(e);try{WScript.StdErr.WriteLine(message);}catch(_){WScript.Echo(message);}WScript.Quit(1);}
+}catch(e){const error=e as {message?:string;description?:string}|null;const message='FACI WSH: '+String(error&&(error.message||error.description)||e);try{WScript.StdErr.WriteLine(message);}catch(_){WScript.Echo(message);}WScript.Quit(1);}
