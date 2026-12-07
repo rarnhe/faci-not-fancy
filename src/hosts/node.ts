@@ -10,7 +10,7 @@ import {StartupDiagnostics} from '../shared/performance.ts';
 
 const ROOT=fileURLToPath(new URL('../../',import.meta.url)),ASSETS=join(ROOT,'assets');
 export async function createApplication(root=ASSETS){
- const resources=await buildBrowserResources(),app=createCoreApplication(root,createNodeFilePort(),createDomXmlPort(),resources);
+ const resources=await buildBrowserResources(),app=createCoreApplication(root,createNodeFilePort(),createNodeXmlPort(),resources);
  return {state:app.state,server:createNodeHttpServer(app.handle)};
 }
 async function start(){
@@ -18,7 +18,7 @@ async function start(){
  const diagnostics=new StartupDiagnostics('Node',enabled,console.log);
  const resources=await diagnostics.measureAsync('browser.bundle',buildBrowserResources),fs=createNodeFilePort();
  const out=runHost(args,{
-  fs,xml:createDomXmlPort(),resources,defaultAssets:ASSETS,absolute:resolve,
+  fs,xml:createNodeXmlPort(),resources,defaultAssets:ASSETS,absolute:resolve,
   environment(n){return process.env[n]||'';},
   log:console.log,open:openNodeBrowser,
   serve:serveNodeHttp,diagnostics
