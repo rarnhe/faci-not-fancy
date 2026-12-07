@@ -3,6 +3,7 @@
 #include "ComGuids.h"
 #include "StaticFileHelper.h"
 
+#include <wincrypt.h>
 #include <objbase.h>
 #include <oleauto.h>
 #include <wchar.h>
@@ -151,7 +152,11 @@ HRESULT STDMETHODCALLTYPE HttpRequestObject::GetIDsOfNames(
         { L"BodyLength", kDispIdBodyLength },
         { L"Responded", kDispIdResponded },
         { L"SendText", kDispIdSendText },
-        { L"SendFile", kDispIdSendFile }
+        { L"SendFile", kDispIdSendFile },
+        { L"Host", kDispIdHost },
+        { L"Origin", kDispIdOrigin },
+        { L"CadGeneration", kDispIdCadGeneration },
+        { L"SendBase64", kDispIdSendBase64 }
     };
 
     HRESULT hr = S_OK;
@@ -213,6 +218,16 @@ HRESULT STDMETHODCALLTYPE HttpRequestObject::Invoke(
             SetBstrResult(pVarResult, bodyWide);
             return S_OK;
         }
+
+        case kDispIdHost:
+            SetBstrResult(pVarResult, request_.host);
+            return S_OK;
+        case kDispIdOrigin:
+            SetBstrResult(pVarResult, request_.origin);
+            return S_OK;
+        case kDispIdCadGeneration:
+            SetBstrResult(pVarResult, request_.cadGeneration);
+            return S_OK;
 
         case kDispIdBodyLength:
             if (pVarResult != nullptr) {
@@ -282,6 +297,41 @@ HRESULT STDMETHODCALLTYPE HttpRequestObject::Invoke(
                 pVarResult->vt = VT_BOOL;
                 pVarResult->boolVal = ok ? VARIANT_TRUE : VARIANT_FALSE;
             }
+            return S_OK;
+        }
+
+        case kDispIdSendBase64: {
+            if ((wFlags & DISPATCH_METHOD) == 0) return DISP_E_MEMBERNOTFOUND;
+            const VARIANT* statusArg=GetLogicalArg(pDispParams,0);
+            const VARIANT* bodyArg=GetLogicalArg(pDispParams,1);
+            const VARIANT* ctArg=GetLogicalArg(pDispParams,2);
+            const VARIANT* extraArg=GetLogicalArg(pDispParams,3);
+            if(IsMissingArg(statusArg)||IsMissingArg(bodyArg)||IsMissingArg(ctArg)||IsMissingArg(extraArg))
+                return DISP_E_BADPARAMCOUNT;
+            LONG status=0;
+            std::wstring encoded,ct,extra;
+            if(FAILED(VariantToLong(*statusArg,status))||status<100||status>599||
+               FAILED(VariantToWString(*bodyArg,encoded))||
+               FAILED(VariantToWString(*ctArg,ct))||
+               FAILED(VariantToWString(*extraArg,extra)))return DISP_E_TYPEMISMATCH;
+            if(encoded.size()>190*1024*1024)return DISP_E_TYPEMISMATCH;
+            std::string decoded;
+            if(!encoded.empty()){
+                DWORD size=0;
+                if(!CryptStringToBinaryW(encoded.c_str(),static_cast<DWORD>(encoded.size()),
+                   CRYPT_STRING_BASE64,nullptr,&size,nullptr,nullptr)||size>128*1024*1024)
+                    return DISP_E_TYPEMISMATCH;
+                decoded.resize(size);
+                if(!CryptStringToBinaryW(encoded.c_str(),static_cast<DWORD>(encoded.size()),
+                   CRYPT_STRING_BASE64,reinterpret_cast<BYTE*>(decoded.data()),&size,nullptr,nullptr))
+                    return DISP_E_TYPEMISMATCH;
+                decoded.resize(size);
+            }
+            bool ok=false;
+            if(!responded_.exchange(true,std::memory_order_acq_rel))
+                ok=core_->SendTextResponse(request_.requestId,static_cast<USHORT>(status),
+                   decoded,Utf16ToUtf8(ct),{},Utf16ToUtf8(extra));
+            if(pVarResult){pVarResult->vt=VT_BOOL;pVarResult->boolVal=ok?VARIANT_TRUE:VARIANT_FALSE;}
             return S_OK;
         }
 
