@@ -91,10 +91,22 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
     console.log(mode+' embedded static resources match build inputs byte-for-byte; same-directory data without assets: PASS');
    }
    assert.equal(await (await get('/viewer/cad_viewer.js')).text(),resources.script);
-   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen','http.ready.total','resource.html.decode','resource.psd_svg.decode','resource.octave_svg.decode','resource.browser_js.decode',...(windows?['http.process.launch','http.process.first_instruction','http.prepare.elapsed','http.ready.detect','http.ready.wait','http.ready.handshake.read','http.ready.polls','http.powershell.bootstrap','http.listener.create','http.public.construct','http.public.start','http.control.construct','http.control.start']:[]),...['zip.crc32.bench.rounds','zip.crc32.bench.xlsx.entries','zip.crc32.bench.xlsx.bytes','zip.crc32.bench.xlsx.baseline','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.slicing-by-8','zip.crc32.bench.xlsx.unroll-by-8']];
+   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen','http.ready.total','resource.html.decode','resource.psd_svg.decode','resource.octave_svg.decode','resource.browser_js.decode',...(windows?['http.process.launch','http.process.first_instruction','http.prepare.wall','http.prepare.elapsed','http.ready.detect.wall','http.ready.detect','http.ready.wait','http.ready.overlap.correction','http.ready.handshake.read','http.ready.polls','http.powershell.bootstrap','http.listener.create','http.public.construct','http.public.start','http.control.construct','http.control.start']:[]),...['zip.crc32.bench.rounds','zip.crc32.bench.xlsx.entries','zip.crc32.bench.xlsx.bytes','zip.crc32.bench.xlsx.baseline','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.slicing-by-8','zip.crc32.bench.xlsx.unroll-by-8']];
    const profileDeadline=Date.now()+30000;
    while(Date.now()<profileDeadline&&!phases.every(phase=>output.includes('[FACI PERF] '+profileHost+' '+phase+':')))await delay(25);
    for(const phase of phases)assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);
+   if(windows){
+    const metric=(name:string)=>{const match=new RegExp('\\[FACI PERF\\] cscript '+name.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\   for(const phase of phases)assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);')+': ([0-9.]+) ms').exec(output);assert.ok(match,'missing numeric HTTP metric '+name);return Number(match[1]);};
+    const prepareWall=metric('http.prepare.wall'),prepareElapsed=metric('http.prepare.elapsed');
+    const readyWall=metric('http.ready.detect.wall'),readyEffective=metric('http.ready.detect');
+    const readyWait=metric('http.ready.wait'),firstInstruction=metric('http.process.first_instruction');
+    const bootstrap=metric('http.powershell.bootstrap'),startupTotal=metric('startup.total');
+    assert.ok(prepareWall>=prepareElapsed,'diagnostic-only work must not inflate effective host preparation');
+    assert.ok(Math.abs(readyWall-(prepareWall+readyWait))<=2,'wall readiness must equal host preparation wall time plus actual blocking wait');
+    assert.ok(Math.abs(readyEffective-Math.max(prepareElapsed,firstInstruction+bootstrap))<=2,'effective readiness must follow the parallel critical path');
+    assert.ok(readyWall>=readyEffective,'wall readiness must include or exceed the diagnostic-adjusted critical path');
+    assert.ok(startupTotal+2>=readyEffective,'startup.total must include the effective HTTP startup critical path');
+   }
    const cat=await (await get('/viewer/cad-svg-catalog/0/2')).json();assert.equal(cat.time_descriptions[DATE],MANUAL);assert.ok(cat.pairs[DATE].X);
    assert.equal(await (await get(cat.pairs[DATE].X.psd)).text(),'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
    const key=JSON.stringify({folder:'Z_MACHINE',match:'Z_MACHINE',timestamp:DATE,axis:'X'});
