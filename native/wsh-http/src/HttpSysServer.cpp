@@ -376,7 +376,7 @@ bool HttpServerCore::SendTextResponse(
     const char* allowed[] = {"Cache-Control","X-Content-Type-Options","Cross-Origin-Resource-Policy","Content-Security-Policy","Location"};
     size_t cursor=0;
     while(cursor<additionalHeaders.size()){
-        size_t end=additionalHeaders.find("\\r\\n",cursor);
+        size_t end=additionalHeaders.find("\r\n",cursor);
         if(end==std::string::npos)return false;
         std::string line=additionalHeaders.substr(cursor,end-cursor);
         cursor=end+2;
@@ -387,7 +387,7 @@ bool HttpServerCore::SendTextResponse(
         if(!value.empty()&&value[0]==' ')value.erase(0,1);
         bool permit=false;
         for(const auto* candidate:allowed)if(_stricmp(candidate,name.c_str())==0)permit=true;
-        if(!permit||value.empty()||value.find_first_of("\\r\\n")!=std::string::npos||name.size()>100||value.size()>4096)return false;
+        if(!permit||value.empty()||value.find_first_of("\r\n")!=std::string::npos||name.size()>100||value.size()>4096)return false;
         headerNames.push_back(name);headerValues.push_back(value);
         if(headerNames.size()>8)return false;
     }
