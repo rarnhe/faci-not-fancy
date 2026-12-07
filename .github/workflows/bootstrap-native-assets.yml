@@ -1,0 +1,32 @@
+name: Build initial embedded MinGW assets
+on:
+  pull_request:
+jobs:
+  native:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/typescript-native-viewer'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and publish native MinGW assets
+        shell: pwsh
+        run: |
+          $mingw = if (Test-Path 'C:\msys64\mingw64\bin\g++.exe') { 'C:\msys64\mingw64\bin' } else { Split-Path (Get-Command g++).Source }
+          cmd /c "src\native\wsh-http\scripts\build_mingw.bat `"$mingw`" build-mingw"
+          if ($LASTEXITCODE -ne 0) { throw 'MinGW build failed' }
+          ctest --test-dir src/native/wsh-http/build-mingw --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw 'Native CTest failed' }
+          foreach ($name in @('WshHttpServer.dll','WshHttpServer.manifest')) {
+            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path (Get-Location) "assets/$name")))
+            for ($i=0; $i -lt $b64.Length; $i+=2048) {
+              Write-Output ("FACI_ASSET " + $name + " " + $i + " " + $b64.Substring($i,[Math]::Min(2048,$b64.Length-$i)))
+            }
+            Write-Output ("FACI_ASSET_SHA256 " + $name + " " + (Get-FileHash "assets/$name" -Algorithm SHA256).Hash)
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: initial-mingw-assets
+          path: |
+            assets/WshHttpServer.dll
+            assets/WshHttpServer.manifest

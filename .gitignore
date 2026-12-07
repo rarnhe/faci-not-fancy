@@ -168,3 +168,8 @@ assets/**/*.csv
 /assets/**
 !/assets/README.md
 !/assets/index.html
+
+!/assets/WshHttpServer.dll
+!/assets/WshHttpServer.manifest
+/src/native/wsh-http/build/
+/src/native/wsh-http/build-*/
