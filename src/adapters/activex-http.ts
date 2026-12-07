@@ -66,8 +66,8 @@ function sendResponse(req:any,response:HttpResponse){
  for(const name of forwardedResponseHeaders){
   const value=response.headers[name];
   if(value===undefined)continue;
-  if(/[\\r\\n]/.test(value))throw Error('Invalid HTTP response header: '+name);
-  headers+=name+': '+value+'\\r\\n';
+  if(/[\r\n]/.test(value))throw Error('Invalid HTTP response header: '+name);
+  headers+=name+': '+value+'\r\n';
  }
  const contentType=response.headers['Content-Type']||'application/octet-stream';
  const sent=req.SendBase64(response.status,base64(response.body),contentType,headers);
