@@ -1,7 +1,7 @@
 import {selectWorkbookPath} from './workspace.ts';
 import {unzipPackage} from '../shared/zip.ts';
 import {parsePackage} from './xlsx_spatial.ts';
-import {sha256,type Bytes} from '../shared/binary.ts';
+import {profileCrc32Candidates,sha256,type Bytes} from '../shared/binary.ts';
 import type {FilePort} from '../ports/file-port.ts';
 import type {XmlPort} from '../ports/xml-port.ts';
 import type {EmbeddedBrowserResources} from '../ports/http-port.ts';
@@ -34,6 +34,7 @@ export class CadState{
    const read=()=>this.fs.readBytes(p as string,256*1024*1024);
    const raw=p?(this.diagnostics?this.diagnostics.measure('xlsx.read',read):read()):null;
    const unpack=()=>unzipPackage(raw as Bytes,this.diagnostics),pkg=p?(this.diagnostics?this.diagnostics.measure('zip.unpack',unpack):unpack()):new Map<string,Bytes>();
+   if(p&&this.diagnostics&&this.diagnostics.isEnabled())this.diagnostics.measureDiagnostic(()=>{const inputs:Bytes[]=[];pkg.forEach(value=>inputs.push(value));profileCrc32Candidates(inputs,(name,elapsed)=>this.diagnostics!.record(name,elapsed),(name,value,unit)=>this.diagnostics!.recordValue(name,value,unit));});
    const parse=()=>parsePackage(pkg,this.xml,this.diagnostics),sheets=p?(this.diagnostics?this.diagnostics.measure('xlsx.parse',parse):parse()):[];
    if(p&&JSON.stringify([p,this.fs.signature(p)])!==sig)throw Error('Workbook changed during read');
    const geom=(v:Sheet[])=>JSON.stringify(v);
