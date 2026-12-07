@@ -9,7 +9,7 @@ import {CadState,manifest} from '../src/core/cad_service.ts';
 import {sceneResponse,Conflict} from '../src/core/scene_store.ts';
 import {createApplication} from '../src/hosts/node.ts';
 import {createNodeFilePort} from '../src/adapters/node-fs.ts';
-import {createDomXmlPort} from '../src/adapters/dom-xml.ts';
+import {createDomXmlPort} from '../src/adapters/node-xml.ts';
 import {selectWorkbookPath} from '../src/core/workspace.ts';
 const fs=createNodeFilePort(),xml=createDomXmlPort();
 const selectWorkbook=(d:string)=>selectWorkbookPath(fs,d);
