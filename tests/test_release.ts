@@ -32,7 +32,7 @@ test('portable JS scripts and native Windows COM artifacts preserve user assets'
    assert.ok(dll.length>100000,'native DLL must not be an empty placeholder');
    const manifest=readFileSync(join(out,'WshHttpServer.manifest'),'utf8');
    assert.match(manifest,/processorArchitecture="amd64"/);
-   assert.match(manifest,/WshHttpServer\\.Server/);
+   assert.match(manifest,/WshHttpServer\.Server/);
   }
   const classic=readFileSync(join(out,'FACInotFancy_cscript.js'),'ascii');validateClassicJScript(classic);
   assert.match(classic,/var faciBrowserBase64=/);
