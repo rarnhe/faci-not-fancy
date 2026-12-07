@@ -50,7 +50,7 @@ export function runHost(argv:string[],host:Host):string{
  }
  // Start native transports before workbook I/O so independent startup work overlaps.
  host.prepareHttp?.(port,diagnostics);
- let app;
+ let app:ReturnType<typeof createCoreApplication>;
  try{app=createCoreApplication(root,host.fs,host.xml,host.resources,lifecycle,diagnostics);}
  catch(e){host.cancelHttpPreparation?.();throw e;}
  const listeningAt=Date.now();
