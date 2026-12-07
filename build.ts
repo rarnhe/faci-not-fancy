@@ -3,7 +3,9 @@ import ts from 'typescript';
 import babel from '@babel/core';
 import type {PluginObj} from '@babel/core';
 import {parse} from 'acorn';
-import {mkdir,readFile,writeFile,rm,chmod} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,rm,chmod,copyFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import type {BrowserResources} from './src/ports/http-port.ts';
@@ -58,6 +60,34 @@ function embedBase64(name:string,value:string|Uint8Array){
  for(let i=0;i<encoded.length;i+=4096)chunks.push(JSON.stringify(encoded.slice(i,i+4096)));
  return 'var '+name+'=[\n'+chunks.join(',\n')+'\n].join("");\n';
 }
+/**
+ * Compile the vendored, statically-linked x64 COM HTTP.sys DLL on Windows.
+ * A successful local build can be reused by later release fixture builds.
+ * Do not accept a stale DLL copied into dist from the upstream prototype:
+ * FACI requires the extended SendBase64 / security-header interface.
+ */
+function nativeHttpBuildDir(){return join(ROOT,'native','wsh-http','build');}
+function ensureNativeHttpBuilt(){
+ if(process.platform!=='win32')return;
+ const out=join(nativeHttpBuildDir(),'Release','WshHttpServer.dll');
+ if(existsSync(out))return;
+ const src=join(ROOT,'native','wsh-http'),dir=nativeHttpBuildDir();
+ const run=(args:string[])=>{
+  const r=spawnSync('cmake',args,{cwd:ROOT,encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024});
+  if(r.error||r.status!==0)throw Error('RegFree COM native CMake build failed: '+String(r.error||'')+'\\n'+(r.stdout||'')+'\\n'+(r.stderr||''));
+ };
+ run(['-S',src,'-B',dir,'-A','x64']);
+ run(['--build',dir,'--config','Release','--parallel']);
+ if(!existsSync(out))throw Error('Native HTTP.sys COM build did not produce '+out);
+}
+async function publishNativeHttp(outDir:string){
+ if(process.platform!=='win32')return;
+ ensureNativeHttpBuilt();
+ const compiled=join(nativeHttpBuildDir(),'Release');
+ for(const name of ['WshHttpServer.dll','WshHttpServer.manifest'])
+  await copyFile(join(compiled,name),join(outDir,name));
+}
+
 export async function buildRelease(options:{referenceAssets?:string;outputDir?:string}={}){
  const DIST=options.outputDir??join(ROOT,'dist'),referenceAssets=options.referenceAssets??join(ROOT,'assets');
  const resources=await buildBrowserResources();
@@ -71,6 +101,7 @@ export async function buildRelease(options:{referenceAssets?:string;outputDir?:s
  };
  const psd=await reference('PSD_base.svg'),octave=await reference('1-3-Octave_base.svg');
  await mkdir(DIST,{recursive:true});
+ await publishNativeHttp(DIST);
  const common={absWorkingDir:ROOT,bundle:true,platform:'neutral' as const,format:'iife' as const,mainFields:['module','main'],legalComments:'inline' as const};
  // Both native scripts share exactly the same original resource bytes.
  const payload=embedBase64('faciBrowserBase64',resources.script)+embedBase64('faciHtmlBase64',html)+embedBase64('faciPsdBase64',psd)+embedBase64('faciOctaveBase64',octave);
