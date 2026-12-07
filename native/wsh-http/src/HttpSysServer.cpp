@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstring>
 #include <vector>
+#include <cctype>
 
 namespace wsh_http {
 
@@ -337,7 +338,8 @@ bool HttpServerCore::SendTextResponse(
     USHORT statusCode,
     const std::string& bodyUtf8,
     const std::string& contentType,
-    const std::string& allowHeader
+    const std::string& allowHeader,
+    const std::string& additionalHeaders
 ) {
     std::shared_lock<std::shared_mutex> ioLock(ioMutex_);
     if (!running_.load(std::memory_order_acquire) || hReqQueue_ == nullptr) {
@@ -367,6 +369,37 @@ bool HttpServerCore::SendTextResponse(
         response.Headers.KnownHeaders[HttpHeaderAllow].RawValueLength =
             static_cast<USHORT>(allowHeader.size());
     }
+
+    // Permit only FACI's explicit response headers. Reject CR/LF in values and
+    // arbitrary names to prevent response-splitting through a COM boundary.
+    std::vector<std::string> headerNames, headerValues;
+    const char* allowed[] = {"Cache-Control","X-Content-Type-Options","Cross-Origin-Resource-Policy","Content-Security-Policy","Location"};
+    size_t cursor=0;
+    while(cursor<additionalHeaders.size()){
+        size_t end=additionalHeaders.find("\\r\\n",cursor);
+        if(end==std::string::npos)return false;
+        std::string line=additionalHeaders.substr(cursor,end-cursor);
+        cursor=end+2;
+        if(line.empty())continue;
+        const size_t colon=line.find(':');
+        if(colon==std::string::npos)return false;
+        std::string name=line.substr(0,colon),value=line.substr(colon+1);
+        if(!value.empty()&&value[0]==' ')value.erase(0,1);
+        bool permit=false;
+        for(const auto* candidate:allowed)if(_stricmp(candidate,name.c_str())==0)permit=true;
+        if(!permit||value.empty()||value.find_first_of("\\r\\n")!=std::string::npos||name.size()>100||value.size()>4096)return false;
+        headerNames.push_back(name);headerValues.push_back(value);
+        if(headerNames.size()>8)return false;
+    }
+    std::vector<HTTP_UNKNOWN_HEADER> unknownHeaders(headerNames.size());
+    for(size_t i=0;i<headerNames.size();++i){
+        unknownHeaders[i].pName=headerNames[i].c_str();
+        unknownHeaders[i].NameLength=static_cast<USHORT>(headerNames[i].size());
+        unknownHeaders[i].pRawValue=headerValues[i].c_str();
+        unknownHeaders[i].RawValueLength=static_cast<USHORT>(headerValues[i].size());
+    }
+    response.Headers.UnknownHeaderCount=static_cast<USHORT>(unknownHeaders.size());
+    response.Headers.pUnknownHeaders=unknownHeaders.empty()?nullptr:unknownHeaders.data();
 
     HTTP_DATA_CHUNK dataChunk{};
     if (!bodyUtf8.empty() && statusCode != 204 && statusCode != 304) {
@@ -594,6 +627,17 @@ void HttpServerCore::HandleIncomingRequest(PHTTP_REQUEST pRequest) {
     req.query = std::move(query);
     req.rawUrl = Utf8ToUtf16(rawUrl);
     req.contentType = std::move(contentType);
+    const auto& hostHeader=pRequest->Headers.KnownHeaders[HttpHeaderHost];
+    if(hostHeader.pRawValue&&hostHeader.RawValueLength)
+        req.host=Utf8ToUtf16(std::string(hostHeader.pRawValue,hostHeader.RawValueLength));
+    for(USHORT h=0;h<pRequest->Headers.UnknownHeaderCount;++h){
+        const auto& header=pRequest->Headers.pUnknownHeaders[h];
+        if(!header.pName||!header.pRawValue)continue;
+        const std::string name(header.pName,header.NameLength);
+        const std::wstring value=Utf8ToUtf16(std::string(header.pRawValue,header.RawValueLength));
+        if(_stricmp(name.c_str(),"origin")==0)req.origin=value;
+        else if(_stricmp(name.c_str(),"x-cad-generation")==0)req.cadGeneration=value;
+    }
 
     if (pRequest->Verb == HttpVerbPOST) {
         // Collect any pre-populated memory chunks first.
