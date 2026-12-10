@@ -22,6 +22,7 @@ struct HttpClientResponse {
     DWORD statusCode = 0;
     std::wstring contentType;
     std::wstring allowHeader;
+    std::wstring cacheControl;
     std::string body;
 };
 
@@ -114,6 +115,19 @@ HttpClientResponse SendWinHttpRequest(
 
         resp.contentType = queryHeader(WINHTTP_QUERY_CONTENT_TYPE);
         resp.allowHeader = queryHeader(WINHTTP_QUERY_ALLOW);
+        {
+            const wchar_t* headerName = L"Cache-Control";
+            DWORD headerBytes = 0;
+            WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_CUSTOM, headerName, nullptr, &headerBytes, WINHTTP_NO_HEADER_INDEX);
+            if (GetLastError() == ERROR_INSUFFICIENT_BUFFER && headerBytes > 0) {
+                std::wstring value(headerBytes / sizeof(wchar_t), L'\0');
+                if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_CUSTOM, headerName, value.data(), &headerBytes, WINHTTP_NO_HEADER_INDEX)) {
+                    value.resize(headerBytes / sizeof(wchar_t));
+                    while (!value.empty() && value.back() == L'\0') value.pop_back();
+                    resp.cacheControl = value;
+                }
+            }
+        }
 
         for (;;) {
             DWORD avail = 0;
@@ -339,7 +353,9 @@ int wmain(int argc, wchar_t* argv[]) {
             VARIANT sArg = MakeIntVar(200);
             VARIANT bArg = MakeBstrVar(L"hello-wsh-\u4e2d\u6587");
             VARIANT ctArg = MakeBstrVar(L"text/plain; charset=utf-8");
-            VARIANT sendRes = InvokeMethod(req, L"SendText", { sArg, bArg, ctArg });
+            VARIANT extraArg = MakeBstrVar(L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n");
+            VARIANT sendRes = InvokeMethod(req, L"SendText", { sArg, bArg, ctArg, extraArg });
+            VariantClear(&extraArg);
             VariantClear(&sArg);
             VariantClear(&bArg);
             VariantClear(&ctArg);
@@ -352,6 +368,7 @@ int wmain(int argc, wchar_t* argv[]) {
             clientThread.join();
             AssertTrue(clientResp.connected && clientResp.statusCode == 200, "GET status should be 200");
             AssertTrue(clientResp.body == "hello-wsh-\xE4\xB8\xAD\xE6\x96\x87", "GET UTF-8 body mismatch");
+            AssertTrue(clientResp.cacheControl == L"no-store", "SendText must preserve extra response headers");
         }
         std::cout << "[PASS] 2. Dynamic GET with query string & UTF-8 response\n";
 

@@ -38,9 +38,9 @@ test('only two JS scripts are built; external native HTTP components and user as
   assert.doesNotMatch(readFileSync(join(out,'FACInotFancy_osascript.js'),'ascii'),/faciHttpDllBase64|faciHttpManifestBase64/);
   assert.ok(!readFileSync(join(ROOT,'build.ts'),'utf8').includes('spawnSync'),'TS build must not compile native sources');
 
-  assert.match(classic,/resource\.browser_js\.decode/);
-  assert.match(classic,/resource\.html\.decode/);
-  assert.match(classic,/loadScript/);
+  assert.match(classic,/SendBase64/);
+  assert.match(classic,/SendText/);
+  assert.doesNotMatch(classic,/resource\.browser_js\.decode/);
   for(const file of OUTPUTS){const path=join(out,file);assert.ok(statSync(path).size>100000,file);const code=readFileSync(path,'utf8');assert.ok(code.includes('/viewer/cad-layout.json'));assert.ok(code.includes('/viewer/cad_viewer.js'));assert.ok(!code.includes('--discover-notes'));}
  }finally{rmSync(root,{recursive:true,force:true});rmSync(source,{recursive:true,force:true});}
 });

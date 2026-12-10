@@ -250,6 +250,7 @@ HRESULT STDMETHODCALLTYPE HttpRequestObject::Invoke(
             const VARIANT* statusArg = GetLogicalArg(pDispParams, 0);
             const VARIANT* bodyArg = GetLogicalArg(pDispParams, 1);
             const VARIANT* ctArg = GetLogicalArg(pDispParams, 2);
+            const VARIANT* extraArg = GetLogicalArg(pDispParams, 3);
             if (IsMissingArg(statusArg)) {
                 return DISP_E_BADPARAMCOUNT;
             }
@@ -283,13 +284,28 @@ HRESULT STDMETHODCALLTYPE HttpRequestObject::Invoke(
                 }
             }
 
+            // Optional fourth argument reuses the HTTP core's allowlisted headers.
+            // Existing three-argument SendText callers remain compatible.
+            std::string extraHeaders;
+            if (!IsMissingArg(extraArg)) {
+                std::wstring extraWide;
+                hr = VariantToWString(*extraArg, extraWide);
+                if (FAILED(hr)) {
+                    if (puArgErr != nullptr) *puArgErr = 3;
+                    return DISP_E_TYPEMISMATCH;
+                }
+                extraHeaders = Utf16ToUtf8(extraWide);
+            }
+
             bool ok = false;
             if (!responded_.exchange(true, std::memory_order_acq_rel)) {
                 ok = core_->SendTextResponse(
                     request_.requestId,
                     static_cast<USHORT>(statusCode),
                     Utf16ToUtf8(bodyWide),
-                    contentType
+                    contentType,
+                    {},
+                    extraHeaders
                 );
             }
 

@@ -91,7 +91,9 @@ export function sendResponse(req:any,response:HttpResponse){
   headers+=name+': '+value+'\r\n';
  }
  const contentType=response.headers['Content-Type']||'application/octet-stream';
- const sent=req.SendBase64(response.status,response.body.kind==='base64'?response.body.data:base64(response.body.kind==='text'?utf8(response.body.data):response.body.data),contentType,headers);
+ const sent=response.body.kind==='text'
+  ?req.SendText(response.status,response.body.data,contentType,headers)
+  :req.SendBase64(response.status,response.body.kind==='base64'?response.body.data:base64(response.body.data),contentType,headers);
  if(!sent)throw Error('HTTP.sys SendBase64 failed');
 }
 export function serveRegFreeHttp(manifestPath:string,port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:Diagnostics){
