@@ -44,7 +44,7 @@ test('native Base64 resources pass through unchanged to COM',()=>{
   const manifest=app.state.getManifest();
   assert.equal(manifest.reference_svgs.psd.available,true);
   assert.equal(manifest.reference_svgs.octave.available,false);
-  assert.deepEqual(sent,[]);
+  assert.equal(sent.length,0);
   const request=(url:string)=>app.handle({method:'GET',url,headers:{host:'127.0.0.1'},body:[]});
   assert.equal(utf8Text(payloadBytes(request('/viewer/index.html').body)),'<!doctype html><title></title>');
   assert.equal(utf8Text(payloadBytes(request('/viewer/index.html').body)),'<!doctype html><title></title>');
