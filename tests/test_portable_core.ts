@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
 import {deflateRawSync,constants} from 'node:zlib';
-import {utf8,utf8Text,base64,unbase64,sha256,sliceBytes,crc32,profileCrc32Candidates} from '../src/shared/binary.ts';
+import {utf8,utf8Text,base64,unbase64,sha256,sliceBytes,crc32,profileCrc32Candidates,byteSpan,isByteSpan,materializeBytes} from '../src/shared/binary.ts';
 import {inflateRaw,unzipPackage} from '../src/shared/zip.ts';
 import {exactAdd,exactSub,exactMul,roundRatio} from '../src/shared/exact-integer.ts';
 import {parsePackage} from '../src/core/xlsx_spatial.ts';
@@ -10,6 +10,19 @@ import {createNodeXmlPort} from '../src/adapters/node-xml.ts';
 import {parseHttpRequest,readHttpRequest,wireResponse} from '../src/shared/http-wire.ts';
 import {json} from '../src/core/application.ts';
 import {gifWorkbook,zip} from './gif_workbook_fixture.ts';
+test('ByteSpan preserves classic array identity and bounded algorithms',()=>{
+ const source=[9,10,20,30,40,50,9];
+ const span=byteSpan(source,1,6);
+ assert.equal(isByteSpan(span),true);
+ assert.equal(span.data,source);
+ const compared=new Uint8Array([10,20,30,40,50]);
+ assert.equal(utf8Text(byteSpan([0,65,66,67,0],1,4)),'ABC');
+ assert.equal(crc32(span),crc32(compared));
+ assert.equal(sha256(span),sha256(compared));
+ assert.equal(base64(span),base64(compared));
+ assert.deepEqual(materializeBytes(span),[10,20,30,40,50]);
+ assert.throws(()=>byteSpan(source,1,99),/range/);
+});
 test('sliceBytes uses zero-copy Uint8Array views and native Array.slice copies',()=>{
  const typed=new Uint8Array([10,20,30,40,50]),view=sliceBytes(typed,1,4);
  assert.ok(view instanceof Uint8Array);

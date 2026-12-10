@@ -3,13 +3,13 @@ import {CadState,extname} from './cad_service.ts';
 import {catalog,validName,csvFilesForKey} from './cad_svg_catalog.ts';
 import {sceneResponse,Conflict} from './scene_store.ts';
 import {annotateCatalog,refreshNotesSafely} from './notes_service.ts';
-import {utf8Text,type Bytes} from '../shared/binary.ts';
+import {utf8Text,type Bytes,type ByteView} from '../shared/binary.ts';
 import type {FilePort} from '../ports/file-port.ts';
 import type {XmlPort} from '../ports/xml-port.ts';
 import type {HttpRequest,HttpResponse,BrowserResources,Payload} from '../ports/http-port.ts';
 import type {StartupDiagnostics} from '../shared/performance.ts';
 
-function response(status:number,type:string,body:Bytes|Payload,extra:{[key:string]:string}={}):HttpResponse{
+function response(status:number,type:string,body:ByteView|Payload,extra:{[key:string]:string}={}):HttpResponse{
  return {status,headers:{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin',...extra},body:'kind' in body?body:{kind:'bytes',data:body}};
 }
 export const json=(value:unknown,status=200)=>response(status,'application/json; charset=utf-8',{kind:'text',data:JSON.stringify(value)});

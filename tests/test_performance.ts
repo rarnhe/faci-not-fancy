@@ -31,7 +31,7 @@ test('startup diagnostics report stable phase names and deferred resource costs'
 
 test('native Base64 resources pass through unchanged to COM',()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-lazy-assets-'));
- const sent:string[]=[];
+ const sent:Array<string>=[];
  const payload={
   script:base64(utf8('export const cad=true;')),
   html:base64(utf8('<!doctype html><title></title>')),
@@ -58,6 +58,20 @@ test('native Base64 resources pass through unchanged to COM',()=>{
    sendResponse({SendBase64(_status:number,data:string){sent.push(data);return true;}},response);
   }
   assert.deepEqual(sent,[payload.html,payload.script,payload.psd]);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('browser profiling reports only valid same-origin and bounded metrics',()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-perf-browser-')),lines:string[]=[];
+ try{
+  const diagnostics=new StartupDiagnostics('Node',true,s=>lines.push(s));
+  const app=createCoreApplication(root,createNodeFilePort(),createNodeXmlPort(),{script:''},undefined,diagnostics);
+  const post=(body:unknown,origin='http://127.0.0.1')=>app.handle({method:'POST',url:'/viewer/performance',headers:{host:'127.0.0.1',origin,'content-type':'application/json'},body:utf8(JSON.stringify(body))});
+  const ok=post({first_webgl_frame:130,cad_viewer_download:75,navigation_response:18});
+  assert.equal(ok.status,200);
+  assert.ok(lines.some(s=>s.includes('browser.first_webgl_frame: 130 ms (deferred)')));
+  assert.equal(post({first_webgl_frame:1,cad_viewer_download:1,navigation_response:1},'http://evil.test').status,403);
+  assert.equal(post({first_webgl_frame:-1,cad_viewer_download:1,navigation_response:1}).status,400);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 

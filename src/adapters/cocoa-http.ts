@@ -3,10 +3,11 @@ import {base64,type Bytes,bytes} from '../shared/binary.ts';
 import {readHttpRequest,wireHeader} from '../shared/http-wire.ts';
 import {json} from '../core/application.ts';
 import type {HttpHandler} from '../ports/http-port.ts';
+import type {StartupDiagnostics} from '../shared/performance.ts';
 declare const ObjC:any;
 declare const $:any;
 /** Direct Darwin TCP calls through JXA's C bridge. No child HTTP server. */
-export function serveCocoaHttp(port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean){
+export function serveCocoaHttp(port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:StartupDiagnostics){
  ObjC.import('Foundation');
  const bind=(name:string,ret:string,args:string[])=>ObjC.bindFunction(name,[ret,args]);
  bind('socket','int',['int','int','int']);bind('bind','int',['int','void*','int']);
@@ -39,10 +40,13 @@ export function serveCocoaHttp(port:number,handler:HttpHandler,ready:(port:numbe
     };
     let res;try{const req=readHttpRequest(read);if(!req)continue;res=handler(req);}catch(e){res=json({error:String(e)},400);}
     const p=res.body;
+     const started=Date.now();
      const data=p.kind==='text'?$.NSString.stringWithString(p.data).dataUsingEncoding($.NSUTF8StringEncoding):$.NSData.alloc.initWithBase64EncodedStringOptions(p.kind==='base64'?p.data:base64(p.data),0);
+     diagnostics?.recordDeferred('http.response.payload.prepare',Date.now()-started);
      const header=$.NSString.stringWithString(wireHeader(res,Number(data.length))).dataUsingEncoding($.NSUTF8StringEncoding);
     const handle=$.NSFileHandle.alloc.initWithFileDescriptorCloseOnDealloc(client,false);
     handle.writeData(header);handle.writeData(data);
+    diagnostics?.recordDeferred('http.response.total.'+p.kind,Date.now()-started);
    }catch(e){console.log('HTTP connection closed: '+String(e));}
    finally{$.close(client);}
   }
