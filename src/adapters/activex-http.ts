@@ -103,7 +103,7 @@ export function sendResponse(req:any,response:HttpResponse,diagnostics?:Diagnost
  });
  const contentType=response.headers['Content-Type']||'application/octet-stream';
  const mode=response.body.kind;
- const encoded=mode==='bytes'?timed('http.response.base64.encode',()=>base64(response.body.data)):null;
+ const encoded=response.body.kind==='bytes'?timed('http.response.base64.encode',()=>base64(response.body.data)):null;
  const sent=timed('http.response.com.send',()=>mode==='text'
   ?req.SendText(response.status,response.body.data,contentType,headers)
   :req.SendBase64(response.status,mode==='base64'?response.body.data:encoded,contentType,headers));
