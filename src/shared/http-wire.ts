@@ -1,4 +1,4 @@
-import {bytes,sliceBytes,utf8,utf8Text,unbase64,type Bytes} from './binary.ts';
+import {bytes,sliceBytes,utf8,utf8Text,unbase64,materializeBytes,type Bytes} from './binary.ts';
 import type {HttpRequest,HttpResponse,Payload} from '../ports/http-port.ts';
 const HEAD_LIMIT=64*1024,BODY_LIMIT=2*1024*1024;
 export function decodeHeader(raw:Bytes){
@@ -30,7 +30,7 @@ export function readHttpRequest(read:()=>Bytes|null):HttpRequest|null{
  }
 }
 export function parseHttpRequest(raw:Bytes){let consumed=false;return readHttpRequest(()=>{if(consumed)return null;consumed=true;return raw;});}
-export function payloadBytes(p:Payload):Bytes{return p.kind==='bytes'?p.data:p.kind==='text'?utf8(p.data):unbase64(p.data);}
+export function payloadBytes(p:Payload):Bytes{return p.kind==='bytes'?materializeBytes(p.data):p.kind==='text'?utf8(p.data):unbase64(p.data);}
 export function wireHeader(res:HttpResponse,length:number):string{
  const reasons:{[code:number]:string}={200:'OK',302:'Found',400:'Bad Request',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',409:'Conflict',415:'Unsupported Media Type',500:'Internal Server Error'};
  return 'HTTP/1.1 '+res.status+' '+(reasons[res.status]||'Response')+'\r\n'+Object.keys(res.headers).map(k=>k+': '+res.headers[k]+'\r\n').join('')+'Content-Length: '+length+'\r\nConnection: close\r\n\r\n';

@@ -4,7 +4,8 @@ import {spawn} from 'node:child_process';
 import type {HttpHandler} from '../ports/http-port.ts';
 import {json} from '../core/application.ts';
 import type {Payload} from '../ports/http-port.ts';
-function payloadBuffer(p:Payload){return p.kind==='base64'?Buffer.from(p.data,'base64'):p.kind==='text'?Buffer.from(p.data,'utf8'):Buffer.from(p.data);}
+import {materializeBytes} from '../shared/binary.ts';
+function payloadBuffer(p:Payload){return p.kind==='base64'?Buffer.from(p.data,'base64'):p.kind==='text'?Buffer.from(p.data,'utf8'):Buffer.from(materializeBytes(p.data));}
 export function createNodeHttpServer(handle:HttpHandler){
  return createServer(async(req,res)=>{
   try{

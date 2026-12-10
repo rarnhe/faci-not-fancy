@@ -1,4 +1,4 @@
-import {utf8Text,type Bytes} from '../shared/binary.ts';
+import {utf8Text,type ByteView} from '../shared/binary.ts';
 import {exactAdd,exactSub,exactMul,roundRatio} from '../shared/exact-integer.ts';
 import type {XmlNode,XmlPort} from '../ports/xml-port.ts';
 import type {StartupDiagnostics} from '../shared/performance.ts';
@@ -19,10 +19,10 @@ function pointHeight(s:string){if(!/^\d+(?:\.\d+)?$/.test(s)||Number(s)>409.5||s
 const dirname=(p:string)=>p.slice(0,p.lastIndexOf('/'));
 const basename=(p:string)=>p.slice(p.lastIndexOf('/')+1);
 function normalizePart(p:string){const out:string[]=[];for(const part of p.split('/')){if(!part||part==='.')continue;if(part==='..'){if(!out.length)throw Error('relationship outside package');out.pop();}else out.push(part);}return out.join('/');}
-function parseXml(data:Bytes,port:XmlPort,diagnostics?:StartupDiagnostics){const decode=()=>utf8Text(data),text=diagnostics?diagnostics.measure('zip.entry.decode',decode):decode();return port.parse(text);}
+function parseXml(data:ByteView,port:XmlPort,diagnostics?:StartupDiagnostics){const decode=()=>utf8Text(data),text=diagnostics?diagnostics.measure('zip.entry.decode',decode):decode();return port.parse(text);}
 function resolvePart(source:string,target:string){if(!target||target.includes('\\')||target.includes(':'))throw Error('invalid relationship target');const p=normalizePart(target.startsWith('/')?target.slice(1):dirname(source)+'/'+target);if(!p.startsWith('xl/'))throw Error('relationship outside package');return p;}
-function relationships(pkg:Map<string,Bytes>,source:string,port:XmlPort,diagnostics?:StartupDiagnostics){const p=dirname(source)+'/_rels/'+basename(source)+'.rels';const data=pkg.get(p);const map=new Map<string,{type:string;target:string}>();if(data)for(const e of children(parseXml(data,port,diagnostics)))if(attr(e,'TargetMode')!=='External')map.set(attr(e,'Id'),{type:attr(e,'Type'),target:resolvePart(source,attr(e,'Target'))});return map;}
-function xml(pkg:Map<string,Bytes>,p:string,port:XmlPort,diagnostics?:StartupDiagnostics){const data=pkg.get(p);if(!data)throw Error('Missing package part: '+p);return parseXml(data,port,diagnostics);}
+function relationships(pkg:Map<string,ByteView>,source:string,port:XmlPort,diagnostics?:StartupDiagnostics){const p=dirname(source)+'/_rels/'+basename(source)+'.rels';const data=pkg.get(p);const map=new Map<string,{type:string;target:string}>();if(data)for(const e of children(parseXml(data,port,diagnostics)))if(attr(e,'TargetMode')!=='External')map.set(attr(e,'Id'),{type:attr(e,'Type'),target:resolvePart(source,attr(e,'Target'))});return map;}
+function xml(pkg:Map<string,ByteView>,p:string,port:XmlPort,diagnostics?:StartupDiagnostics){const data=pkg.get(p);if(!data)throw Error('Missing package part: '+p);return parseXml(data,port,diagnostics);}
 class Rows{
  defaultHeight:number|undefined;overrides:[number,number][]=[];
  constructor(root:E){try{const fmt=child(root,'sheetFormatPr');const base=pointHeight(attr(fmt,'defaultRowHeight'));const zero=flag(attr(fmt,'zeroHeight'));this.defaultHeight=zero?0:base;
@@ -62,7 +62,7 @@ function layout(body:E|undefined,p:Record<string,string>,fonts:Record<string,str
  const insets_px=Object.fromEntries([['left','lIns',91440],['right','rIns',91440],['top','tIns',45720],['bottom','bIns',45720]].map(([k,a,f])=>[k,Math.max(0,maybeInt(attr(bp,String(a)))??Number(f))/EMU]));
  return {anchor:attr(bp,'anchor')==='ctr'?'middle':attr(bp,'anchor')==='b'?'bottom':'top',insets_px,paragraphs};
 }
-export function parsePackage(pkg:Map<string,Bytes>,port:XmlPort,diagnostics?:StartupDiagnostics):Sheet[]{
+export function parsePackage(pkg:Map<string,ByteView>,port:XmlPort,diagnostics?:StartupDiagnostics):Sheet[]{
  const book='xl/workbook.xml',root=xml(pkg,book,port,diagnostics),rels=relationships(pkg,book,port,diagnostics),themeRel=[...rels.values()].find(r=>r.type.endsWith('/theme'));const themePath=themeRel?.target??'xl/theme/theme1.xml',theme=pkg.has(themePath)?xml(pkg,themePath,port,diagnostics):undefined;
  const palette={...defaultPalette};for(const e of children(find(theme,'clrScheme'))){const c=color(e,palette);if(c)palette[e.localName]=c.slice(1)}
  const fonts:Record<string,string>={};for(const k of ['major','minor']){const n=find(theme,k+'Font');fonts[k]=attr(child(n,'latin'),'typeface');fonts[k+'Ea']=attr(child(n,'ea'),'typeface');fonts[k==='major'?'+mj-lt':'+mn-lt']=fonts[k];}

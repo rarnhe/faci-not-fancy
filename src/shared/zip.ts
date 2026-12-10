@@ -1,4 +1,4 @@
-import {bytes,crc32,sliceBytes,utf8Text,type Bytes} from './binary.ts';
+import {bytes,crc32,byteSpan,utf8Text,type Bytes,type ByteView} from './binary.ts';
 const MAX=64*1024*1024,TOTAL=256*1024*1024;
 function u16(b:Bytes,p:number){if(p<0||p+2>b.length)throw Error('Truncated ZIP');return b[p]|b[p+1]<<8;}
 function u32(b:Bytes,p:number){return (u16(b,p)|u16(b,p+2)<<16)>>>0;}
@@ -45,7 +45,7 @@ export function inflateRaw(input:Bytes,length:number,start=0,size=input.length-s
  if(pos!==length)throw Error('DEFLATE output length mismatch');return out;
 }
 export interface ZipProfile {record(name:string,elapsed:number):void;recordValue(name:string,value:number,unit:string):void}
-export function unzipPackage(data:Bytes,profile?:ZipProfile):Map<string,Bytes>{
+export function unzipPackage(data:Bytes,profile?:ZipProfile):Map<string,ByteView>{
  const elapsed:Record<string,number>={open:0,enumerate:0,read:0,inflate:0,decode:0,crc32:0};
  let entryCount=0,compressedBytes=0,uncompressedBytes=0;
  const now=()=>Date.now(),add=(name:string,start:number)=>{elapsed[name]+=Math.max(0,Date.now()-start);};
@@ -54,22 +54,22 @@ export function unzipPackage(data:Bytes,profile?:ZipProfile):Map<string,Bytes>{
  if(end<0||u16(data,end+4)||u16(data,end+6))throw Error('Missing or multi-disk ZIP directory');
  const count=u16(data,end+10),size=u32(data,end+12),offset=u32(data,end+16);
  if(count!==u16(data,end+8)||count===65535||offset+size!==end)throw Error('ZIP64 or inconsistent directory unsupported');
- add('open',openStarted);const result=new Map<string,Bytes>();let p=offset,total=0;
+ add('open',openStarted);const result=new Map<string,ByteView>();let p=offset,total=0,spanCount=0,referencedBytes=0;
  for(let i=0;i<count;i++){
   const enumerateStarted=now();if(p+46>end||u32(data,p)!==0x02014b50)throw Error('Invalid ZIP directory entry');
   const flags=u16(data,p+8),method=u16(data,p+10),crc=u32(data,p+16),packed=u32(data,p+20),length=u32(data,p+24),nl=u16(data,p+28),xl=u16(data,p+30),cl=u16(data,p+32),local=u32(data,p+42);
   if(p+46+nl+xl+cl>end)throw Error('Truncated central name');
-  const decodeStarted=now(),name=utf8Text(sliceBytes(data,p+46,p+46+nl));add('decode',decodeStarted);p+=46+nl+xl+cl;add('enumerate',enumerateStarted);
+  const decodeStarted=now(),name=utf8Text(byteSpan(data,p+46,p+46+nl));add('decode',decodeStarted);p+=46+nl+xl+cl;add('enumerate',enumerateStarted);
   if(!/^xl\/(?:.*\.xml|.*\.rels|media\/[^/]+)$/i.test(name))continue;
   entryCount++;compressedBytes+=packed;uncompressedBytes+=length;
   if(/[\\:\x00]/.test(name)||/(?:^|\/)\.\.?(?:\/|$)/.test(name)||flags&1||result.has(name)||length>MAX||total+length>TOTAL)throw Error('Invalid or oversized ZIP member: '+name);
   const readStarted=now();if(local+30>offset||u32(data,local)!==0x04034b50||u16(data,local+8)!==method)throw Error('Invalid local ZIP entry');
   const start=local+30+u16(data,local+26)+u16(data,local+28);if(start+packed>offset)throw Error('ZIP member exceeds archive');
-  let value:Bytes|null=null;if(method===0){value=sliceBytes(data,start,start+packed);add('read',readStarted);}else if(method===8){add('read',readStarted);const inflateStarted=now();value=inflateRaw(data,length,start,packed);add('inflate',inflateStarted);}else add('read',readStarted);
+  let value:ByteView|null=null;if(method===0){value=byteSpan(data,start,start+packed);spanCount++;referencedBytes+=packed;add('read',readStarted);}else if(method===8){add('read',readStarted);const inflateStarted=now();value=inflateRaw(data,length,start,packed);add('inflate',inflateStarted);}else add('read',readStarted);
   const crcStarted=now(),actual=value?crc32(value):0;add('crc32',crcStarted);if(!value||value.length!==length||actual!==crc)throw Error('ZIP CRC/size/method failure: '+name);
   total+=length;result.set(name,value);
  }
  if(p!==end)throw Error('Invalid ZIP directory length');
- if(profile){profile.record('zip.open',elapsed.open);profile.record('zip.entries.enumerate',elapsed.enumerate);profile.record('zip.entry.read',elapsed.read);profile.record('zip.entry.inflate',elapsed.inflate);profile.record('zip.entry.decode',elapsed.decode);profile.record('zip.entry.crc32',elapsed.crc32);profile.recordValue('zip.entry.count',entryCount,'entries');profile.recordValue('zip.bytes.compressed',compressedBytes,'bytes');profile.recordValue('zip.bytes.uncompressed',uncompressedBytes,'bytes');}
+ if(profile){profile.record('zip.open',elapsed.open);profile.record('zip.entries.enumerate',elapsed.enumerate);profile.record('zip.entry.read',elapsed.read);profile.record('zip.entry.inflate',elapsed.inflate);profile.record('zip.entry.decode',elapsed.decode);profile.record('zip.entry.crc32',elapsed.crc32);profile.recordValue('zip.entry.count',entryCount,'entries');profile.recordValue('zip.entry.read.spans',spanCount,'entries');profile.recordValue('zip.entry.read.referenced_bytes',referencedBytes,'bytes');profile.recordValue('zip.entry.read.copied_bytes',0,'bytes');profile.recordValue('zip.bytes.compressed',compressedBytes,'bytes');profile.recordValue('zip.bytes.uncompressed',uncompressedBytes,'bytes');}
  return result;
 }
