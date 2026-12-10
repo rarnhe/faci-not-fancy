@@ -3,17 +3,17 @@ import {CadState,extname} from './cad_service.ts';
 import {catalog,validName,csvFilesForKey} from './cad_svg_catalog.ts';
 import {sceneResponse,Conflict} from './scene_store.ts';
 import {annotateCatalog,refreshNotesSafely} from './notes_service.ts';
-import {utf8,utf8Text,type Bytes} from '../shared/binary.ts';
+import {utf8Text,type Bytes} from '../shared/binary.ts';
 import type {FilePort} from '../ports/file-port.ts';
 import type {XmlPort} from '../ports/xml-port.ts';
-import type {HttpRequest,HttpResponse,BrowserResources} from '../ports/http-port.ts';
+import type {HttpRequest,HttpResponse,BrowserResources,Payload} from '../ports/http-port.ts';
 import type {StartupDiagnostics} from '../shared/performance.ts';
 
-function response(status:number,type:string,body:Bytes,extra:{[key:string]:string}={}):HttpResponse{
- return {status,headers:{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin',...extra},body};
+function response(status:number,type:string,body:Bytes|Payload,extra:{[key:string]:string}={}):HttpResponse{
+ return {status,headers:{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Cross-Origin-Resource-Policy':'same-origin',...extra},body:'kind' in body?body:{kind:'bytes',data:body}};
 }
-export const json=(value:unknown,status=200)=>response(status,'application/json; charset=utf-8',utf8(JSON.stringify(value)));
-function text(value:string,type:string){return response(200,type,utf8(value));}
+export const json=(value:unknown,status=200)=>response(status,'application/json; charset=utf-8',{kind:'text',data:JSON.stringify(value)});
+function text(value:string,type:string){return response(200,type,{kind:'text',data:value});}
 function asset(fs:FilePort,root:string,parts:string[]){
  if(parts.length<1||parts.length>2||!parts.every(validName))throw Error('invalid asset path');
  if(!/\.(svg|csv)$/i.test(parts[parts.length-1]))throw Error('private asset');
@@ -42,11 +42,12 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
     if(lifecycle&&!lifecycle.receive(value))return json({error:'invalid lifecycle event'},400);
     return json({ok:true});
    }
-   if(p==='/')return response(302,'text/plain',utf8(''),{Location:'/viewer/index.html'});
+   if(p==='/')return response(302,'text/plain',{kind:'text',data:''},{Location:'/viewer/index.html'});
    if(p==='/viewer/index.html'){
     if(resources.embedded){
      const embedded=resources.embedded,available=embedded.htmlAvailable===undefined?(embedded.html!==null&&embedded.html!==undefined):embedded.htmlAvailable;
      if(!available)return json({error:'embedded HTML unavailable'},404);
+     if(embedded.encoded)return response(200,'text/html; charset=utf-8',{kind:'base64',data:embedded.encoded.html});
      const data=embedded.loadHtml?embedded.loadHtml():embedded.html;
      return data===null||data===undefined?json({error:'embedded HTML unavailable'},404):response(200,'text/html; charset=utf-8',data);
     }
@@ -54,6 +55,7 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
     return response(200,'text/html; charset=utf-8',fs.readBytes(path,2*1024*1024));
    }
    if(p==='/viewer/cad_viewer.js'){
+    if(resources.encodedScript!==undefined)return response(200,'text/javascript; charset=utf-8',{kind:'base64',data:resources.encodedScript});
     const script=resources.loadScript?resources.loadScript():resources.script;
     return script===undefined?json({error:'browser script unavailable'},404):text(script,'text/javascript; charset=utf-8');
    }
@@ -78,6 +80,7 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
      const embedded=resources.embedded,isPsd=parts[0].toLowerCase()==='psd_base.svg';
      const available=isPsd?(embedded.psdAvailable===undefined?(embedded.psd!==null&&embedded.psd!==undefined):embedded.psdAvailable):(embedded.octaveAvailable===undefined?(embedded.octave!==null&&embedded.octave!==undefined):embedded.octaveAvailable);
      if(!available)return json({error:'reference unavailable at build time'},404);
+     if(embedded.encoded)return response(200,'image/svg+xml',{kind:'base64',data:isPsd?embedded.encoded.psd:embedded.encoded.octave},svgHeaders);
      const data=isPsd?(embedded.loadPsd?embedded.loadPsd():embedded.psd):(embedded.loadOctave?embedded.loadOctave():embedded.octave);
      return data===null||data===undefined?json({error:'reference unavailable at build time'},404):response(200,'image/svg+xml',data,svgHeaders);
     }

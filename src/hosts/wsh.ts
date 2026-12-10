@@ -1,7 +1,6 @@
 import {createActiveXFilePort} from '../adapters/activex-fs.ts';
 import {createActiveXXmlPort} from '../adapters/activex-xml.ts';
 import {prepareRegFreeHttp,cancelRegFreeHttpPreparation,serveRegFreeHttp} from '../adapters/activex-http.ts';
-import {unbase64,utf8Text} from '../shared/binary.ts';
 import {createLazyBrowserResources} from '../shared/lazy-resources.ts';
 import {StartupDiagnostics} from '../shared/performance.ts';
 import {runHost} from '../core/host.ts';
@@ -20,7 +19,7 @@ try{
  const consoleHost=/cscript\.exe$/i.test(String(WScript.FullName));
  const log=(s:string)=>{if(consoleHost)WScript.StdOut.WriteLine(s);};
  const diagnostics=new StartupDiagnostics(consoleHost?'cscript':'wscript',args.indexOf('--profile')>=0||String(env.Item('FACI_PROFILE')||'')==='1',log);
- const resources=createLazyBrowserResources({script:__FACI_BROWSER__,html:__FACI_HTML__,psd:__FACI_PSD__,octave:__FACI_OCTAVE__},unbase64,utf8Text,(name,work)=>diagnostics.measureDeferred(name,work));
+ const resources=createLazyBrowserResources({script:__FACI_BROWSER__,html:__FACI_HTML__,psd:__FACI_PSD__,octave:__FACI_OCTAVE__});
  const assets=String(fso.GetParentFolderName(WScript.ScriptFullName));
  // The published native RegFree COM manifest selects amd64. Check-only and
  // note-sync commands do not load the COM server and still work on x86 WSH.

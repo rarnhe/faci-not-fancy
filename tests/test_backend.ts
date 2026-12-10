@@ -1,3 +1,4 @@
+import {payloadBytes} from '../src/shared/http-wire.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
@@ -39,7 +40,7 @@ test('embedded static resources are authoritative, with no disk fallback even wh
   const app=createCoreApplication(root,guard,xml,{script:'',embedded:{html,psd:PSD_FIXTURE,octave:OCTAVE_FIXTURE}});
   const get=(url:string)=>app.handle({method:'GET',url,headers:{host:'127.0.0.1:8888'},body:[]});
   for(const [url,data,mime] of [['/viewer/index.html',html,'text/html; charset=utf-8'],['/viewer/assets/PSD_base.svg',PSD_FIXTURE,'image/svg+xml'],['/viewer/assets/1-3-Octave_base.svg',OCTAVE_FIXTURE,'image/svg+xml']] as const){
-   const r=get(url);assert.equal(r.status,200);assert.equal(r.headers['Content-Type'],mime);assert.deepEqual(Buffer.from(r.body),data);
+   const r=get(url);assert.equal(r.status,200);assert.equal(r.headers['Content-Type'],mime);assert.deepEqual(Buffer.from(payloadBytes(r.body)),data);
   }
   assert.equal(app.state.getManifest().reference_svgs.psd.available,true);
   assert.equal(app.state.getManifest().reference_svgs.octave.available,true);
@@ -50,6 +51,6 @@ test('embedded static resources are authoritative, with no disk fallback even wh
   // The normal file-backed Node/JXA mode is unchanged.
   const disk=createCoreApplication(root,port,xml,{script:''});
   assert.equal(disk.state.getManifest().reference_svgs.psd.available,true);
-  assert.equal(Buffer.from(disk.handle({method:'GET',url:'/viewer/index.html',headers:{host:'127.0.0.1:8888'},body:[]}).body).toString(),'disk sentinel');
+  assert.equal(Buffer.from(payloadBytes(disk.handle({method:'GET',url:'/viewer/index.html',headers:{host:'127.0.0.1:8888'},body:[]}).body)).toString(),'disk sentinel');
  }finally{rmSync(root,{recursive:true,force:true});}
 });

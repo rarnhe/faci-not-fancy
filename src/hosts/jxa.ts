@@ -1,7 +1,6 @@
 import {createCocoaFilePort} from '../adapters/cocoa-fs.ts';
 import {createCocoaXmlPort} from '../adapters/cocoa-xml.ts';
 import {serveCocoaHttp} from '../adapters/cocoa-http.ts';
-import {unbase64,utf8Text} from '../shared/binary.ts';
 import {createLazyBrowserResources} from '../shared/lazy-resources.ts';
 import {StartupDiagnostics} from '../shared/performance.ts';
 import {runHost} from '../core/host.ts';
@@ -22,7 +21,7 @@ function context(diagnostics:StartupDiagnostics){
  if(!script)throw Error('Cannot locate FACInotFancy_osascript.js; invoke it as a script file');
  const dir=script.slice(0,script.lastIndexOf('/'))||'/';
  const env=ObjC.unwrap(info.environment),fs=createCocoaFilePort();
- const resources=createLazyBrowserResources({script:__FACI_BROWSER__,html:__FACI_HTML__,psd:__FACI_PSD__,octave:__FACI_OCTAVE__},unbase64,utf8Text,(name,work)=>diagnostics.measureDeferred(name,work));
+ const resources=createLazyBrowserResources({script:__FACI_BROWSER__,html:__FACI_HTML__,psd:__FACI_PSD__,octave:__FACI_OCTAVE__});
  return {fs,xml:createCocoaXmlPort(),resources,defaultAssets:dir,absolute,
   environment(name:string){const v=env[name];return v?unwrap(v):'';},
   serve:serveCocoaHttp,diagnostics,log(message:string){console.log(message);},

@@ -1,3 +1,5 @@
+import {payloadBytes} from '../src/shared/http-wire.ts';
+import {sendResponse} from '../src/adapters/activex-http.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -27,33 +29,35 @@ test('startup diagnostics report stable phase names and deferred resource costs'
  assert.ok(lines.some(line=>line.includes('resource.html.decode:')&&line.includes('(deferred)')));
 });
 
-test('native Base64 resources decode only on first matching HTTP request and are memoized',()=>{
+test('native Base64 resources pass through unchanged to COM',()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-lazy-assets-'));
- const decoded:string[]=[],measurements:string[]=[];
+ const sent:string[]=[];
  const payload={
   script:base64(utf8('export const cad=true;')),
   html:base64(utf8('<!doctype html><title></title>')),
   psd:base64(utf8('<svg id="psd"/>')),
   octave:''
  };
- const resources=createLazyBrowserResources(payload,encoded=>{decoded.push(encoded);return unbase64(encoded);},utf8Text,
-  (name,work)=>{measurements.push(name);return work();});
+ const resources=createLazyBrowserResources(payload);
  try{
   const app=createCoreApplication(root,createNodeFilePort(),createNodeXmlPort(),resources);
   const manifest=app.state.getManifest();
   assert.equal(manifest.reference_svgs.psd.available,true);
   assert.equal(manifest.reference_svgs.octave.available,false);
-  assert.deepEqual(decoded,[],'manifest creation must not decode any Base64 resource');
+  assert.deepEqual(sent,[]);
   const request=(url:string)=>app.handle({method:'GET',url,headers:{host:'127.0.0.1'},body:[]});
-  assert.equal(utf8Text(request('/viewer/index.html').body),'<!doctype html><title></title>');
-  assert.equal(utf8Text(request('/viewer/index.html').body),'<!doctype html><title></title>');
-  assert.equal(utf8Text(request('/viewer/cad_viewer.js').body),'export const cad=true;');
-  assert.equal(utf8Text(request('/viewer/cad_viewer.js').body),'export const cad=true;');
-  assert.equal(utf8Text(request('/viewer/assets/PSD_base.svg').body),'<svg id="psd"/>');
-  assert.equal(utf8Text(request('/viewer/assets/PSD_base.svg').body),'<svg id="psd"/>');
+  assert.equal(utf8Text(payloadBytes(request('/viewer/index.html').body)),'<!doctype html><title></title>');
+  assert.equal(utf8Text(payloadBytes(request('/viewer/index.html').body)),'<!doctype html><title></title>');
+  assert.equal(utf8Text(payloadBytes(request('/viewer/cad_viewer.js').body)),'export const cad=true;');
+  assert.equal(utf8Text(payloadBytes(request('/viewer/cad_viewer.js').body)),'export const cad=true;');
+  assert.equal(utf8Text(payloadBytes(request('/viewer/assets/PSD_base.svg').body)),'<svg id="psd"/>');
+  assert.equal(utf8Text(payloadBytes(request('/viewer/assets/PSD_base.svg').body)),'<svg id="psd"/>');
   assert.equal(request('/viewer/assets/1-3-Octave_base.svg').status,404);
-  assert.equal(decoded.length,3,'HTML, browser JS and PSD should each decode once');
-  assert.deepEqual(measurements,['resource.html.decode','resource.browser_js.decode','resource.psd_svg.decode']);
+  for(const [url,encoded] of [['/viewer/index.html',payload.html],['/viewer/cad_viewer.js',payload.script],['/viewer/assets/PSD_base.svg',payload.psd]]){
+   const response=request(url);assert.deepEqual(response.body,{kind:'base64',data:encoded});
+   sendResponse({SendBase64(_status:number,data:string){sent.push(data);return true;}},response);
+  }
+  assert.deepEqual(sent,[payload.html,payload.script,payload.psd]);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 

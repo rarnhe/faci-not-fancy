@@ -1,5 +1,5 @@
-import {bytes,sliceBytes,utf8,utf8Text,type Bytes} from './binary.ts';
-import type {HttpRequest,HttpResponse} from '../ports/http-port.ts';
+import {bytes,sliceBytes,utf8,utf8Text,unbase64,type Bytes} from './binary.ts';
+import type {HttpRequest,HttpResponse,Payload} from '../ports/http-port.ts';
 const HEAD_LIMIT=64*1024,BODY_LIMIT=2*1024*1024;
 export function decodeHeader(raw:Bytes){
  const lines=utf8Text(raw).split('\r\n'),start=lines.shift()||'',m=/^([A-Z]+) (\/[^\s]*) HTTP\/1\.[01]$/.exec(start);
@@ -30,8 +30,12 @@ export function readHttpRequest(read:()=>Bytes|null):HttpRequest|null{
  }
 }
 export function parseHttpRequest(raw:Bytes){let consumed=false;return readHttpRequest(()=>{if(consumed)return null;consumed=true;return raw;});}
-export function wireResponse(res:HttpResponse):Bytes{
+export function payloadBytes(p:Payload):Bytes{return p.kind==='bytes'?p.data:p.kind==='text'?utf8(p.data):unbase64(p.data);}
+export function wireHeader(res:HttpResponse,length:number):string{
  const reasons:{[code:number]:string}={200:'OK',302:'Found',400:'Bad Request',403:'Forbidden',404:'Not Found',405:'Method Not Allowed',409:'Conflict',415:'Unsupported Media Type',500:'Internal Server Error'};
- const header=utf8('HTTP/1.1 '+res.status+' '+(reasons[res.status]||'Response')+'\r\n'+Object.keys(res.headers).map(k=>k+': '+res.headers[k]+'\r\n').join('')+'Content-Length: '+res.body.length+'\r\nConnection: close\r\n\r\n');
- const out=bytes(header.length+res.body.length);for(let i=0;i<header.length;i++)out[i]=header[i];for(let i=0;i<res.body.length;i++)out[header.length+i]=res.body[i];return out;
+ return 'HTTP/1.1 '+res.status+' '+(reasons[res.status]||'Response')+'\r\n'+Object.keys(res.headers).map(k=>k+': '+res.headers[k]+'\r\n').join('')+'Content-Length: '+length+'\r\nConnection: close\r\n\r\n';
+}
+export function wireResponse(res:HttpResponse):Bytes{
+ const body=payloadBytes(res.body),header=utf8(wireHeader(res,body.length));
+ const out=bytes(header.length+body.length);for(let i=0;i<header.length;i++)out[i]=header[i];for(let i=0;i<body.length;i++)out[header.length+i]=body[i];return out;
 }

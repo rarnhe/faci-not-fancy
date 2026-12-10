@@ -82,7 +82,7 @@ function requestFromCom(req:any):HttpRequest{
  return {method:String(req.Method),url:String(req.RawUrl),headers,body:utf8(String(req.Body||''))};
 }
 const forwardedResponseHeaders=['Cache-Control','X-Content-Type-Options','Cross-Origin-Resource-Policy','Content-Security-Policy','Location'];
-function sendResponse(req:any,response:HttpResponse){
+export function sendResponse(req:any,response:HttpResponse){
  let headers='';
  for(const name of forwardedResponseHeaders){
   const value=response.headers[name];
@@ -91,7 +91,7 @@ function sendResponse(req:any,response:HttpResponse){
   headers+=name+': '+value+'\r\n';
  }
  const contentType=response.headers['Content-Type']||'application/octet-stream';
- const sent=req.SendBase64(response.status,base64(response.body),contentType,headers);
+ const sent=req.SendBase64(response.status,response.body.kind==='base64'?response.body.data:base64(response.body.kind==='text'?utf8(response.body.data):response.body.data),contentType,headers);
  if(!sent)throw Error('HTTP.sys SendBase64 failed');
 }
 export function serveRegFreeHttp(manifestPath:string,port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:Diagnostics){

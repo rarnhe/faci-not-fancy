@@ -1,6 +1,6 @@
 import {LIFECYCLE_CHECK_MS} from '../core/lifecycle.ts';
 import {base64,type Bytes,bytes} from '../shared/binary.ts';
-import {readHttpRequest,wireResponse} from '../shared/http-wire.ts';
+import {readHttpRequest,wireHeader} from '../shared/http-wire.ts';
 import {json} from '../core/application.ts';
 import type {HttpHandler} from '../ports/http-port.ts';
 declare const ObjC:any;
@@ -38,9 +38,11 @@ export function serveCocoaHttp(port:number,handler:HttpHandler,ready:(port:numbe
      const out=bytes(n);for(let i=0;i<n;i++)out[i]=Number(buffer[i])&255;return out;
     };
     let res;try{const req=readHttpRequest(read);if(!req)continue;res=handler(req);}catch(e){res=json({error:String(e)},400);}
-    const data=$.NSData.alloc.initWithBase64EncodedStringOptions(base64(wireResponse(res)),0);
+    const p=res.body;
+     const data=p.kind==='text'?$.NSString.stringWithString(p.data).dataUsingEncoding($.NSUTF8StringEncoding):$.NSData.alloc.initWithBase64EncodedStringOptions(p.kind==='base64'?p.data:base64(p.data),0);
+     const header=$.NSString.stringWithString(wireHeader(res,Number(data.length))).dataUsingEncoding($.NSUTF8StringEncoding);
     const handle=$.NSFileHandle.alloc.initWithFileDescriptorCloseOnDealloc(client,false);
-    handle.writeData(data);
+    handle.writeData(header);handle.writeData(data);
    }catch(e){console.log('HTTP connection closed: '+String(e));}
    finally{$.close(client);}
   }
