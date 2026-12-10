@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {performance} from 'node:perf_hooks';
 import {join} from 'node:path';
-import {base64,utf8,unbase64,utf8Text,crc32,sliceBytes} from '../src/shared/binary.ts';
+import {base64,utf8,unbase64,utf8Text,crc32,sliceBytes,byteSpan,sha256} from '../src/shared/binary.ts';
 import {deflateRawSync} from 'node:zlib';
 import {unzipPackage} from '../src/shared/zip.ts';
 import {createLazyBrowserResources} from '../src/shared/lazy-resources.ts';
@@ -151,4 +151,12 @@ test('startup total restores child-process time hidden by overlapping diagnostic
  const total=Number(/startup.total: ([0-9]+) ms/.exec(lines[0])?.[1]);
  assert.ok(total>=15,'concurrent child startup must remain on the startup critical path: '+lines.join('\\n'));
  assert.ok(total<30,'diagnostic-only work must remain excluded from startup total: '+lines.join('\\n'));
+});
+
+test('absolute-index byte spans respect boundaries and padding',()=>{
+ for(let n=0;n<130;n++){
+  const raw=Array.from({length:n+17},(_,i)=>i&127),span=byteSpan(raw,7,7+n),copy=raw.slice(7,7+n);
+  assert.equal(crc32(span),crc32(copy));assert.equal(base64(span),base64(copy));assert.equal(sha256(span),sha256(copy));assert.equal(utf8Text(span),utf8Text(copy));
+ }
+ assert.throws(()=>utf8Text(byteSpan([0,0xc2,0xa2],1,2)),/continuation/);
 });

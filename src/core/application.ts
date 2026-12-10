@@ -44,7 +44,9 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
     for(const name of ['first_webgl_frame','cad_viewer_download','navigation_response']){
      const value=(input as Record<string,unknown>)[name];
      if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>600000)return json({error:'invalid performance metric'},400);
-     diagnostics.recordDeferred('browser.'+name,Math.round(value));
+    }
+    for(const name of ['first_webgl_frame','cad_viewer_download','navigation_response']){
+     diagnostics.recordDeferred('browser.'+name,Math.round((input as Record<string,number>)[name]));
     }
     return json({ok:true});
    }

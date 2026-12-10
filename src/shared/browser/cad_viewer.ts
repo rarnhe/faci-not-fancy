@@ -1899,14 +1899,16 @@ async function initialize() {
     });
     // Synthetic/static manifests without a status endpoint keep working.
     if(Number.isInteger(data.content_revision)) watchWorkbook(data.content_revision);
+    return true;
   } catch(error) {
     console.error('CAD layout failed:',error);
+    return false;
   }
 }
 
 let firstSceneReady=false,firstFrameReported=false;
 const moduleStarted=performance.now();
-initialize().then(()=>{firstSceneReady=true;});
+initialize().then(ok=>{firstSceneReady=ok;});
 function reportFirstFrame(){
  if(firstFrameReported||!firstSceneReady)return;
  firstFrameReported=true;
@@ -1920,7 +1922,7 @@ function reportFirstFrame(){
   navigation_response:navigation?Math.round(navigation.responseEnd-navigation.startTime):0
  };
  console.log('[FACI PERF] browser first_webgl_frame: '+metric.first_webgl_frame+' ms; module_to_frame: '+Math.round(performance.now()-moduleStarted)+' ms');
- void fetch('./performance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(metric),cache:'no-store'}).catch(()=>{});
+ void fetch('./performance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(metric),cache:'no-store'}).then(response=>{if(!response.ok)throw Error('HTTP '+response.status);console.log('[FACI PERF] browser metrics acknowledged');}).catch(error=>console.warn('[FACI PERF] browser metrics failed:',error));
 }
 function animate() {
   requestAnimationFrame(animate);

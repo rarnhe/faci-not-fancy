@@ -87,7 +87,7 @@ function requestFromCom(req:any):HttpRequest{
  return {method:String(req.Method),url:String(req.RawUrl),headers,body:utf8(String(req.Body||''))};
 }
 const forwardedResponseHeaders=['Cache-Control','X-Content-Type-Options','Cross-Origin-Resource-Policy','Content-Security-Policy','Location'];
-export function sendResponse(req:any,response:HttpResponse,diagnostics?:Diagnostics){
+export function sendResponse(req:any,response:HttpResponse,diagnostics?:Diagnostics,requestId?:number,requestUrl?:string){
  const profiling=!!diagnostics?.isProfiling?.();
  const started=Date.now();
  const timed=<T>(name:string,work:()=>T):T=>profiling&&diagnostics?.measureDeferred?diagnostics.measureDeferred(name,work):work();
@@ -108,22 +108,29 @@ export function sendResponse(req:any,response:HttpResponse,diagnostics?:Diagnost
  const sent=timed('http.response.com.send',()=>mode==='text'
   ?req.SendText(response.status,response.body.data,contentType,headers)
   :req.SendBase64(response.status,mode==='base64'?response.body.data:encoded,contentType,headers));
- if(profiling)diagnostics?.recordDeferred?.('http.response.total.'+mode,Date.now()-started);
- if(!sent)throw Error('HTTP.sys SendBase64 failed');
+ if(profiling){
+  diagnostics?.recordDeferred?.('http.response.total.'+mode,Date.now()-started);
+  const size=response.body.data.length;
+  diagnostics?.recordDeferred?.('http.request.'+requestId+' response '+mode+' status='+response.status+' path='+JSON.stringify((requestUrl||'').split('?')[0]),size,mode==='bytes'?'bytes':'chars');
+ }
+ if(!sent)throw Error('HTTP.sys response failed: '+mode);
 }
 export function serveRegFreeHttp(manifestPath:string,port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:Diagnostics){
  const active=prepared||createNativeTransport(manifestPath,port,diagnostics);
  prepared=null;
  const server=active.server;
  try{
+  let requestId=0;
   ready(active.port);
   while(server.IsRunning&&!shouldStop()){
    const req=server.NextRequest(250);
    if(!req)continue;
+   const id=++requestId,started=Date.now();
    let response:HttpResponse;
    try{response=handler(requestFromCom(req));}
    catch(e){response=json({error:String(e)},400);}
-   sendResponse(req,response,diagnostics);
+   diagnostics?.recordDeferred?.('http.request.'+id+'.handle',Date.now()-started);
+   sendResponse(req,response,diagnostics,id,String(req.RawUrl));
   }
  }finally{server.Stop();}
 }
