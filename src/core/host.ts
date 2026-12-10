@@ -57,7 +57,7 @@ export function runHost(argv:string[],host:Host):string{
  host.serve(port,app.handle,actual=>{
   if(diagnostics){const elapsed=Date.now()-listeningAt;diagnostics.record('http.ready.total',elapsed);diagnostics.record('http.listen',elapsed);}
   lifecycle.start();
-  const url='http://127.0.0.1:'+actual+'/viewer/index.html?rev='+app.state.revision;
+  const url='http://127.0.0.1:'+actual+'/viewer/index.html?rev='+app.state.revision+(diagnostics?.isProfiling()?'&profile=1':'');
   host.log(url);if(diagnostics)diagnostics.report();
   if(!noBrowser&&!noOpen)host.open(url);
  },()=>lifecycle.shouldStop(),diagnostics);

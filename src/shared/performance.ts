@@ -11,6 +11,10 @@ export class StartupDiagnostics {
   this.host=host;this.enabled=enabled;this.write=write;this.startedAt=Date.now();
  }
  enable(){this.enabled=true;}
+ isProfiling(){return this.enabled;}
+ recordDeferred(name:string,value:number,unit='ms'){
+  if(this.enabled)this.write('[FACI PERF] '+this.host+' '+name+': '+value+' '+unit+' (deferred)');
+ }
  isEnabled(){return this.enabled&&!this.reported;}
  measureDiagnostic<T>(work:()=>T):T{const started=Date.now();try{return work();}finally{this.excludedElapsed+=Date.now()-started;}}
  excludedElapsedTotal():number{return this.excludedElapsed;}

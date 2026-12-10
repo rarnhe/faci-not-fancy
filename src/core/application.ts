@@ -32,7 +32,22 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    if(!req.headers.host||!/^((127\.0\.0\.1|localhost)(:\d+)?|\[::1\](:\d+)?)$/i.test(req.headers.host))return json({error:'invalid host'},403);
    const mark=req.url.indexOf('?'),p=mark<0?req.url:req.url.slice(0,mark),q=mark<0?'':req.url.slice(mark+1),method=req.method;
    if(p.charAt(0)!=='/'||p.indexOf('//')===0||p.indexOf('#')>=0)return json({error:'invalid request target'},400);
-   if(method!=='GET'&&!(method==='POST'&&(p==='/viewer/scenes.json'||p==='/viewer/page-lifecycle')))return json({error:'method not allowed'},405);
+   if(method!=='GET'&&!(method==='POST'&&(p==='/viewer/scenes.json'||p==='/viewer/page-lifecycle'||p==='/viewer/performance')))return json({error:'method not allowed'},405);
+   if(p==='/viewer/performance'){
+    if(method!=='POST')return json({error:'method not allowed'},405);
+    if(!diagnostics?.isProfiling())return json({error:'profiling disabled'},404);
+    if(req.headers.origin!=='http://'+req.headers.host)return json({error:'cross origin'},403);
+    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return json({error:'JSON required'},415);
+    if(req.body.length>1024)return json({error:'performance body too large'},400);
+    const input=JSON.parse(utf8Text(req.body));
+    if(!input||typeof input!=='object')return json({error:'invalid performance data'},400);
+    for(const name of ['first_webgl_frame','cad_viewer_download','navigation_response']){
+     const value=(input as Record<string,unknown>)[name];
+     if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>600000)return json({error:'invalid performance metric'},400);
+     diagnostics.recordDeferred('browser.'+name,Math.round(value));
+    }
+    return json({ok:true});
+   }
    if(p==='/viewer/page-lifecycle'){
     if(method!=='POST')return json({error:'method not allowed'},405);
     if(req.headers.origin!=='http://'+req.headers.host)return json({error:'cross origin'},403);

@@ -6,7 +6,12 @@ declare const ActiveXObject:any;
  * supplied local manifest and its adjacent native DLL are used. No extraction,
  * registration, or helper process is performed.
  */
-type Diagnostics={record(name:string,elapsed:number):void};
+type Diagnostics={
+ record(name:string,elapsed:number):void;
+ isProfiling?():boolean;
+ recordDeferred?(name:string,value:number,unit?:string):void;
+ measureDeferred?<T>(name:string,work:()=>T):T;
+};
 type NativeTransport={server:any;actCtx:any;port:number;};
 let prepared:NativeTransport|null=null;
 const prefix=(port:number)=>'http://127.0.0.1:'+port+'/';
@@ -82,7 +87,11 @@ function requestFromCom(req:any):HttpRequest{
  return {method:String(req.Method),url:String(req.RawUrl),headers,body:utf8(String(req.Body||''))};
 }
 const forwardedResponseHeaders=['Cache-Control','X-Content-Type-Options','Cross-Origin-Resource-Policy','Content-Security-Policy','Location'];
-export function sendResponse(req:any,response:HttpResponse){
+export function sendResponse(req:any,response:HttpResponse,diagnostics?:Diagnostics){
+ const profiling=!!diagnostics?.isProfiling?.();
+ const started=Date.now();
+ const timed=<T>(name:string,work:()=>T):T=>profiling&&diagnostics?.measureDeferred?diagnostics.measureDeferred(name,work):work();
+ const headers=timed('http.response.headers.prepare',()=>{
  let headers='';
  for(const name of forwardedResponseHeaders){
   const value=response.headers[name];
@@ -90,10 +99,15 @@ export function sendResponse(req:any,response:HttpResponse){
   if(/[\r\n]/.test(value))throw Error('Invalid HTTP response header: '+name);
   headers+=name+': '+value+'\r\n';
  }
+ return headers;
+ });
  const contentType=response.headers['Content-Type']||'application/octet-stream';
- const sent=response.body.kind==='text'
+ const mode=response.body.kind;
+ const encoded=mode==='bytes'?timed('http.response.base64.encode',()=>base64(response.body.data)):null;
+ const sent=timed('http.response.com.send',()=>mode==='text'
   ?req.SendText(response.status,response.body.data,contentType,headers)
-  :req.SendBase64(response.status,response.body.kind==='base64'?response.body.data:base64(response.body.data),contentType,headers);
+  :req.SendBase64(response.status,mode==='base64'?response.body.data:encoded,contentType,headers));
+ if(profiling)diagnostics?.recordDeferred?.('http.response.total.'+mode,Date.now()-started);
  if(!sent)throw Error('HTTP.sys SendBase64 failed');
 }
 export function serveRegFreeHttp(manifestPath:string,port:number,handler:HttpHandler,ready:(port:number)=>void,shouldStop:()=>boolean,diagnostics?:Diagnostics){
@@ -108,7 +122,7 @@ export function serveRegFreeHttp(manifestPath:string,port:number,handler:HttpHan
    let response:HttpResponse;
    try{response=handler(requestFromCom(req));}
    catch(e){response=json({error:String(e)},400);}
-   sendResponse(req,response);
+   sendResponse(req,response,diagnostics);
   }
  }finally{server.Stop();}
 }

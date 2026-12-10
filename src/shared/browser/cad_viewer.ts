@@ -1904,7 +1904,24 @@ async function initialize() {
   }
 }
 
-initialize();
+let firstSceneReady=false,firstFrameReported=false;
+const moduleStarted=performance.now();
+initialize().then(()=>{firstSceneReady=true;});
+function reportFirstFrame(){
+ if(firstFrameReported||!firstSceneReady)return;
+ firstFrameReported=true;
+ if(!new URLSearchParams(window.location.search).has('profile'))return;
+ const resources=performance.getEntriesByType('resource');
+ const script=resources.find(entry=>/\/cad_viewer\.js(?:\?|$)/.test(entry.name));
+ const navigation=performance.getEntriesByType('navigation')[0];
+ const metric={
+  first_webgl_frame:Math.round(performance.now()),
+  cad_viewer_download:script?Math.round(script.responseEnd-script.startTime):0,
+  navigation_response:navigation?Math.round(navigation.responseEnd-navigation.startTime):0
+ };
+ console.log('[FACI PERF] browser first_webgl_frame: '+metric.first_webgl_frame+' ms; module_to_frame: '+Math.round(performance.now()-moduleStarted)+' ms');
+ void fetch('./performance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(metric),cache:'no-store'}).catch(()=>{});
+}
 function animate() {
   requestAnimationFrame(animate);
   // DPR-only transitions and delayed native browser layout are also covered.
@@ -1916,5 +1933,6 @@ function animate() {
     updateLayerOutlines(layer);
     layer.renderer.render(layer.scene,layer.camera);
   }
+  reportFirstFrame();
 }
 animate();
