@@ -268,7 +268,8 @@ test('calibrated reference SVG supports zoom-safe logarithmic point picking and 
    await page.evaluate(async(markup:string)=>{
     for(const id of ['psd-overlays','octave-overlays']){
      const image=document.createElement('img');image.className='reference-overlay-image';
-     image.style.width='100%';image.style.height='100%';
+     const base=document.getElementById(id==='psd-overlays'?'psd-reference':'octave-reference') as HTMLImageElement;
+     image.style.width=base.style.width;image.style.height=base.style.height;
      image.src=URL.createObjectURL(new Blob([markup],{type:'image/svg+xml'}));
      document.getElementById(id)!.append(image);await image.decode();
     }
