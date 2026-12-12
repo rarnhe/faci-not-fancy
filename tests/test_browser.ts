@@ -248,7 +248,7 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
 
 test('calibrated reference SVG supports zoom-safe logarithmic point picking and colored labels',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-calibration-'));
- const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="white"/><path d="M0 180 L300 180" stroke="#dddddd" stroke-width="1" fill="none"/></svg>';
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="white"/><path d="M0 180 L140 15 L300 170" stroke="#ff0000" stroke-width="7" fill="none"/></svg>';
  const overlaySvg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><path d="M0 180 L140 15 L300 170" stroke="#ff0000" stroke-width="7" fill="none"/></svg>';
  const calibration={svg:{width:300,height:200,viewBox:[0,0,300,200]},plot:{x1:30,x2:270,y1:20,y2:180},
   axes:{x:{type:'log',min:1,max:1000,unit:'Hz'},y:{type:'log',min:0.1,max:100,unit:'μm/s'}}};
