@@ -947,9 +947,24 @@ function refreshCalibrationMarkers(key) {
   }
 }
 
-function calibrationColor(base,svgPoint) {
+function calibrationColor(base,svgPoint,key) {
   const canvas=base.canvas,ctx=base.context,cal=base.calibration;
   if(!canvas||!ctx||!cal) return null;
+  // Composite the base SVG with the currently displayed, recolored measurement
+  // overlays. The topmost curve color is what the user sees at this point.
+  const baseRect=base.element.getBoundingClientRect();
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(base.element,0,0,canvas.width,canvas.height);
+  for(const entry of overlaySelections.values()) {
+    const image=entry[key]?.element;
+    if(!image?.complete||!image.naturalWidth) continue;
+    const r=image.getBoundingClientRect();
+    const x=(r.left-baseRect.left)/baseRect.width*canvas.width;
+    const y=(r.top-baseRect.top)/baseRect.height*canvas.height;
+    const w=r.width/baseRect.width*canvas.width;
+    const h=r.height/baseRect.height*canvas.height;
+    if(w>0&&h>0) ctx.drawImage(image,x,y,w,h);
+  }
   const vb=cal.svg.viewBox;
   const x=Math.max(0,Math.min(canvas.width-1,Math.floor((svgPoint.x-vb[0])/vb[2]*canvas.width)));
   const y=Math.max(0,Math.min(canvas.height-1,Math.floor((svgPoint.y-vb[1])/vb[3]*canvas.height)));
@@ -999,7 +1014,7 @@ function installCalibrationPicking(key,calibration) {
     const point=svgPointFromClient(calibration,rect,event.clientX,event.clientY);
     if(!point) return null;
     const data=svgPointToData(calibration,point.x,point.y);
-    return data?{point,data,color:calibrationColor(base,point)}:null;
+    return data?{point,data,color:calibrationColor(base,point,key)}:null;
   };
   const place=(element,event)=>{
     const r=overlays.getBoundingClientRect();
