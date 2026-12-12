@@ -5,10 +5,10 @@ export interface HttpResponse {status:number;headers:{[name:string]:string};body
 export type HttpHandler=(request:HttpRequest)=>HttpResponse;
 /** Embedded resources may be supplied eagerly (Node/tests) or through memoized lazy loaders (native hosts). */
 export interface EmbeddedBrowserResources {
- encoded?:{html:string;psd:string;octave:string};
- html?:Bytes|null;psd?:Bytes|null;octave?:Bytes|null;
- htmlAvailable?:boolean;psdAvailable?:boolean;octaveAvailable?:boolean;
- loadHtml?:()=>Bytes;loadPsd?:()=>Bytes|null;loadOctave?:()=>Bytes|null;
+ encoded?:{html:string;psd:string;octave:string;psdJson:string;octaveJson:string};
+ html?:Bytes|null;psd?:Bytes|null;octave?:Bytes|null;psdJson?:Bytes|null;octaveJson?:Bytes|null;
+ htmlAvailable?:boolean;psdAvailable?:boolean;octaveAvailable?:boolean;psdJsonAvailable?:boolean;octaveJsonAvailable?:boolean;
+ loadHtml?:()=>Bytes;loadPsd?:()=>Bytes|null;loadOctave?:()=>Bytes|null;loadPsdJson?:()=>Bytes|null;loadOctaveJson?:()=>Bytes|null;
 }
 export interface BrowserResources {
  encodedScript?:string;
