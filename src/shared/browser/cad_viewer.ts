@@ -11,7 +11,7 @@ import {
   INITIAL_REFERENCE_SPLIT, selectOnButton, selectionParts, shapeAncestors, shapeLabel,
   pictureLayerScales, fitSvgPane, clampMainDivider, clampReferenceSplit,
   requiredSvgRatio, canAddOverlay, fitLegendSubmenu, nextLegendColor, nextPageZoom,
-  restyleSvgMarkup, mergeSvgStyle, SVG_COLOR_CHOICES, SVG_LINE_WIDTHS, SVG_LINE_TYPES, svgLegendName, svgSelectionKey, formatSvgTimestamp,
+  restyleSvgMarkup, mergeSvgStyle, svgLegendOriginalColor, SVG_COLOR_CHOICES, SVG_LINE_WIDTHS, SVG_LINE_TYPES, svgLegendName, svgSelectionKey, formatSvgTimestamp,
   cadOutlineSpec, cadOutlineSegments,
   rectangleHasAltText, planarOutlineVertices,
   CUBOID_FACE_OPACITY, CUBOID_SELECTED_OPACITY,
@@ -1087,7 +1087,10 @@ async function makeColoredPair(sourcePair,style) {
   ]);
   const result={};
   try {
+    const originalColors={};
     for(const [key,markup] of [['psd',psdMarkup],['octave',octaveMarkup]]) {
+      const sourceXml=new DOMParser().parseFromString(markup,'image/svg+xml');
+      originalColors[key]=svgLegendOriginalColor(sourceXml,key);
       const colorized=restyleSvgMarkup(markup,style,key);
       const blobUrl=URL.createObjectURL(new Blob([colorized],{
         type:'image/svg+xml;charset=utf-8',
@@ -1099,6 +1102,8 @@ async function makeColoredPair(sourcePair,style) {
     ]);
     Object.assign(result.psd,psd);
     Object.assign(result.octave,octave);
+    result.originalColor=originalColors.psd && originalColors.psd===originalColors.octave
+      ? originalColors.psd : null;
     return result;
   } catch(error) {
     releaseColoredPair(result);
@@ -1118,7 +1123,9 @@ async function switchReferencePair(pair,key,label,csvFiles=[],requestedStyle=nul
       releaseColoredPair(previews);
       return false;
     }
-    const entry={sourcePair:{psd:pair.psd,octave:pair.octave},color:style.color??'#FFFFFF',style,saving:false,csvFiles,downloading:false};
+    const entry={sourcePair:{psd:pair.psd,octave:pair.octave},
+      originalColor:previews.originalColor,color:style.color??'#FFFFFF',style,
+      saving:false,csvFiles,downloading:false};
     for(const key of ['psd','octave']) {
       const preview=previews[key],element=document.createElement('img');
       element.alt='';
@@ -1220,7 +1227,8 @@ async function changeLegendStyle(key,patch) {
       entry[key].blobUrl=next[key].blobUrl;
     }
     entry.style=style;
-    entry.color=style.color??'#FFFFFF';
+    entry.originalColor=next.originalColor;
+    entry.color=style.color??entry.originalColor??'#FFFFFF';
     entry.legend.style.color=entry.color;
     fitSvgHeightToPane();
     legendMenu.hidden=true;
