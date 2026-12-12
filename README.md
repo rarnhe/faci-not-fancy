@@ -20,7 +20,73 @@ Typescript（node）提供本地服务，Three.js 负责图纸交互，原生 SV
 npm install
 ```
 
-或进入仓库根目录执行 `npx main.ts`。启动时输出 XLSX 图纸坐标和对象文字，并打开 `/viewer/index.html?rev=...`。
+或进入仓库根目录执行 `npm start` / `npm run dev`（Node.js 24）。开发入口使用 `assets/`，启动时在内存构建浏览器资源并打开 `/viewer/index.html?rev=...`。
+
+### 独立发布版本（不需要 Node 运行时）
+
+```text
+dist/
+├── FACInotFancy_osascript.js
+├── FACInotFancy_cscript.js
+├── WshHttpServer.dll       # Windows 独立原生产物
+└── WshHttpServer.manifest  # Windows 独立原生产物
+```
+
+`npm run build` 在所有平台只生成两个独立 JS 文件，不调用 CMake 或 C++ 编译器。Windows DLL 和 Manifest 独立编译并发布到 `dist/`；`npm run build` 不读取、复制、嵌入或删除它们。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，Node 运行时读取文件，JXA 和 WSH 构建时均将其原始字节及 assets/PSD_base.svg、assets/1-3-Octave_base.svg 以 Base64 内嵌；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建不再创建 dist/assets，也不复制或覆盖工程数据；旧 dist/assets 若存在则保留。
+
+macOS：
+```sh
+osascript -l JavaScript dist/FACInotFancy_osascript.js
+```
+
+Windows：
+```cmd
+cscript //nologo //E:JScript dist\FACInotFancy_cscript.js --profile
+```
+原生发布：Windows 将 FACInotFancy_cscript.js 放在工程目录启动时自动搜索脚本所在目录中的第一个 `.manifest` 文件（DLL 必须与清单同目录）；也可将清单路径作为第一个参数显式指定；macOS 仍只需 FACInotFancy_osascript.js。脚本放在任意工程目录，与唯一 XLSX、机台数据文件夹同级。CSV 备注和 JSON 场景也写入该目录；不需要 assets 子目录或独立 index.html / PSD_base.svg / 1-3-Octave_base.svg。构建时从仓库根目录 assets 读取三份静态资源，Base64 内嵌并在运行时从内存返回原始字节。修改底图或 HTML 后须重新构建两个发布脚本；Node 仍直接读取文件。若构建时某张可选参考 SVG 缺失，会给出警告，该图不可用（不会读取运行目录的同名 SVG，也不会生成假底图）。工程 XLSX、测点 SVG/CSV 和备注/场景不会嵌入 JS。
+
+```text
+工程目录/
+├── FACInotFancy_cscript.js  # 或 FACInotFancy_osascript.js
+├── WshHttpServer.dll        # Windows；可与清单一起放在其他目录
+├── WshHttpServer.manifest   # Windows
+├── luoD.xlsx
+├── luoD.csv              # 自动增量创建，无表头
+├── luoD.json             # 首次保存场景创建
+└── BODYv2/               # 实际测点 SVG / CSV
+```
+
+Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 目标及保留字插件降级，正则表达式转为 RegExp 构造器，浏览器 bundle 作为 Base64 数据内嵌，最终 ASCII + CRLF 输出并用 ES3 解析器检查。Windows CI 同时验证 System32 / SysWOW64 的 `--check`（只有 System32 x64 可以加载 COM DLL），并执行真实 RegFree COM HTTP.sys 测试和原生 CTest。也可使用 wscript.exe 并传入相同的清单参数。Windows 使用仓库内 `src/native/http-server/` 的 C++ HTTP.sys v2 COM 工程，通过 `Microsoft.Windows.ActCtx` + 清单进行免注册 DLL 加载，不调用 PowerShell、不运行子进程、不使用 WinHTTP IPC 或临时握手文件。原生 DLL 直接提供 HTTP.sys 请求队列；WSH 通过 `NextRequest` 调用既有 TypeScript HTTP handler，使用扩展 `SendBase64` 发送二进制内存资源和明确允许的安全响应头。`StaticRoot` 始终为空，工程数据由原本路由决定是否可访问。要求 64 位 System32 Cscript/Wscript，不使用 SysWOW64；HTTP.sys URL 前缀可能需要管理员运行或 URL ACL，例如 `netsh http add urlacl url=http://127.0.0.1:8888/ user=%USERNAME%`（管理员终端执行一次）。Windows HTTP 模式必须显式传入 Manifest 路径（第一个脚本参数）；先检查清单、相邻 DLL 及 x64 COM 身份，再交给系统激活。仅使用可信来源的原生组件；外部 DLL 的来源与完整性需由发布流程验证，不再与脚本中的内嵌副本比较。不会创建 LOCALAPPDATA 原生缓存，也不会运行时释放 DLL。 `--check` / `--sync-notes` 不需要清单或 DLL。
+macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程；XML 使用 Foundation NSXMLDocument（禁用 DTD、外部实体和 XInclude），不再内嵌 xmldom。Node 仍使用 xmldom，Windows 仍使用 MSXML。若 Windows 企业策略禁用 COM/HTTP.sys 或未授予 URL 前缀绑定权限，该宿主不能运行。
+
+均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes、--profile。添加 --profile（或设置 FACI_PROFILE=1）可输出统一的启动阶段耗时；Node 输出浏览器 bundle 构建、XLSX 读取/ZIP 解压/XML 几何解析、备注同步及 HTTP 就绪耗时，JXA/WSH 额外在首次请求时报告内嵌 HTML、浏览器脚本和参考 SVG 的Base64 直通及 HTTP 响应耗时。工作簿 ZIP 解压完成后，profile 还会使用本次真实 XLSX 中所有已解压 ZIP 成员数据，对比原始 CRC32、Slicing-by-4、Slicing-by-8 和 Loop Unrolling-by-8；每种算法执行三轮、按耗时中位数输出。该基准仅用于诊断，不参与 ZIP 校验，也不计入 startup.total；生产 ZIP 校验使用 Slicing-by-8，profile 中的 baseline 保留原始逐字节算法作为对照。 WSH 的 `http.com.manifest`、`http.com.activation` 与 `http.http_sys.bind` 分别记录清单及原生文件检查、COM 激活和 HTTP.sys 绑定阶段；PowerShell 子进程相关阶段不再存在。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
+
+### 独立更新 Windows 原生 HTTP DLL
+
+首次发布或需要修改 C++ 实现时执行（Windows MinGW-w64、CMake）：
+
+```cmd
+src\native\wsh-http\scripts\build_mingw.bat "C:\path\to\mingw64\bin" build-mingw
+npm run build
+```
+
+脚本保留原有 PATH 过滤和非 ASCII 路径的临时 subst 处理，编译完成后自动将 `WshHttpServer.dll` 和 `WshHttpServer.manifest` 复制到根目录 `dist/`。普通 `npm run build` 不需要本机 C++ 工具链，也不覆盖原生文件。Windows `npm test` 使用 CMake/MSVC 编译源码并运行原生 CTest，再将该对原生文件发布到 dist，由真实 Cscript/WScript 验证。CI 发布 Windows 三文件包。
+
+### 浏览器与宿主生命周期
+
+默认 Node、JXA、WSH 共用页面生命周期：首次启动等待页面注册 60 秒；每个页面拥有独立 session ID，每 5 秒发心跳，切换可见状态时也更新；pagehide 使用 sendBeacon 通知关闭。最后一个页面关闭后保留 3 秒宽限期，刷新或新页面注册会取消退出；丢失关闭通知时，120 秒无心跳自动退出。页面后台定时器长时间冻结仍可能造成超时退出。WSH 调用原生 COM `server.Stop()` 关闭 HTTP.sys 请求队列并释放端口；JXA 关闭 socket，Node 关闭 HTTP server。--no-browser 保持原来的常驻模式；--no-open 仅不自动打开浏览器，仍执行页面生命周期。不会自动终止占用端口的其他进程，也不实现重复启动复用。
+
+### 分层
+
+- src/hosts: node.ts, jxa.ts, wsh.ts
+- src/ports: 文件、XML、HTTP 数据接口
+- src/adapters: Node、Cocoa、ActiveX 文件及网络适配器（仅各宿主特有的代码）
+- src/core: FACInotFancy 专有业务逻辑（XLSX、HTTP 路由、CAD 数据、频谱、场景、备注、宿主启动及页面会话管理）
+- src/shared: 公共数据类型、几何、二进制、精确整数、ZIP/DEFLATE 与 HTTP 协议工具；browser/ 存放仅在浏览器执行的 CAD 渲染、UI、GIF 和页面心跳。
+
+依赖方向：Core 和浏览器均可复用 Shared 基础模块；Shared 基础模块不反向依赖 Core 或 browser/。平台 API 仍仅由 hosts/、adapters/ 提供。
+
+所有宿主使用同一个 TypeScript 几何核心；不用浮点近似代替原先 BigInt 的精确比例四舍六入五成双。ZIP 支持普通单磁盘 ZIP 的 stored/DEFLATE，生产 CRC32 使用 Slicing-by-8（IEEE CRC-32），保持 ZIP 标准校验值和长度语义，拒绝加密、ZIP64 和超出大小限制的成员。浏览器仍负责 WebGL 绘制（WSH 本身没有 WebGL）。
 
 ### 数据目录与输入约束
 
@@ -28,11 +94,14 @@ npm install
 assets/
 ├── luoD.xlsx              # 两个 Sheet 各有一张内嵌图片，直接作为左侧背景
 ├── luoD.json              # 可选：同名场景文件，首次保存时自动创建
+├── luoD.csv               # 自动增量登记有效测试数据和手工备注
 ├── PSD_base.svg           # 右侧 PSD 参考底图
 └── 1-3-Octave_base.svg    # 右侧倍频程参考底图
 ```
 
-请将旧的 `OneThreeOctave_base.svg` **在本地改名为 `1-3-Octave_base.svg`**。实际 XLSX 与 SVG 尚未提交到仓库，自动化测试使用临时样本。
+实际 XLSX 与 SVG 尚未提交到仓库，自动化测试使用临时样本。
+
+**备注 CSV：** XLSX 唯一时，使用同名 CSV（例如 luoD.xlsx → luoD.csv）。UTF-8 BOM，无表头的三列（文本框、14 位时间、备注），文本框使用可见文字（即机台目录），时间为 14 位字符串。仅当同一测点、时间、方向存在唯一 PSD 与 1-3-Octave SVG 配对时登记；X/Y/Z 和同机台多个测点共享一条记录。启动、网页状态轮询（最多每 5 秒全量扫描一次）以及右键检索发现新配对时增量补空备注，按文本框、时间升序排列；不删除历史、不覆盖已有备注、不反复改写无变化文件。旧 `文本框,时间,备注` 表头可兼容读取，并在首次同步时移除；不改变已有备注。CSV 可独立编辑，重新打开时间菜单显示最新备注。非法/重复键或文件锁定时保留原 CSV，不用旧椭圆替换文字填充备注；矩形的 z 高度指令仍保留。Excel 编辑时将时间列设为文本，避免科学计数法。
 
 **严格输入约束：**
 
@@ -40,14 +109,14 @@ assets/
 - 若存在 XLSX，则整个 `assets/` **只能存在一个有效 .xlsx**；忽略 `~$` 等 Excel 临时文件。
 - 该 XLSX 必须包含**恰好两个 Sheet**：第一个为 Fab、第二个为 Subfab。
 - **每个 Sheet 必须恰好包含一张 DrawingML 图片**；0 张或超过 1 张会停止启动并显示错误。
-- 每个 Sheet 的单张 DrawingML 图片**作为左侧对应 CAD 分栏的真实背景**。服务端按需通过只读 `/viewer/cad-image/<层号>/<图片序号>` 提取该 PNG/JPG 等媒体，限制文件类型和解压后大小，客户端将解码后的图片作为纹理，显示尺寸以 XLSX 保存的绝对几何为准。该图片左上角仍是形状坐标原点；原始 XLSX 文件不通过 HTTP 暴露。无需额外准备与 Sheet 同名的 SVG 背景。
+- 每个 Sheet 的单张 DrawingML 图片**作为左侧对应 CAD 分栏的真实背景**。服务端按需通过只读 `/viewer/cad-image/<层号>/<图片序号>` 提取该 PNG/JPG 等媒体，限制文件类型和解压后大小，客户端将解码后的图片作为纹理，显示尺寸以 XLSX 保存的绝对几何为准。该图片左上角仍是形状坐标原点；原始 XLSX 文件不通过 HTTP 暴露。无需额外准备与 Sheet 同名的 SVG 背景。若 XLSX 保留原始动画 GIF（`xl/media/*.gif`），前端通过 `gifuct-js` 按帧解码到 `CanvasTexture`，按 GIF 自带延迟、透明度、处置方式和循环次数播放；静态图片沿用 `TextureLoader`。GIF 播放不改变 XLSX 几何、相机或 SVG 图表。图纸替换时释放旧纹理及动画注册；超过 4096×4096、2000 帧或解码异常的 GIF 降级为静态图。Excel 若只保存 PNG 预览则无法恢复原动画。
 
 ## 使用方法与 CAD 联动
 
 - **P0 背景图片双锚点归一化**：移除 `drawing_rect()` 与 `vertical_rect()`。X、宽、高由 `saved_horizontal_geometry()` 直接读取顶层 DrawingML 保存的 EMU；不读取列宽或估算字体。Y 由 `anchor_y()` 独立确定，不读取 `a:off@y`（即使缺失或非法也不影响）。两种 cell anchor 均使用 `from/row` + `from/rowOff`，累计显式行高（1pt=12700 EMU），计入隐藏行、自定义行高与 zeroHeight。末端跨度冲突不再回退到保存 Y；若跨度唯一明确匹配旋转外框，则取中心还原未旋转顶边。绝对锚点直接使用 `pos@y`。每 Sheet 在解析完成后使用唯一未旋转 twoCellAnchor 图片的起止行锚点 A0/A1 与保存高度 H，计算 k=H/(A1-A0)，将形状起始行 Y 映射为 pictureY+(Ai-A0)*k（整数 EMU，精确有理数计算）。仅校准位置，宽高、旋转、Three.js 比例尺不变；旋转外框识别使用校准后的跨度。
 - X、宽、高必须为有效整数 EMU，宽高为正，合法零 X 不因 Y 或单元格标记被拒绝。缺失或无法解析必要的起始行标记/行高时停止并报告 Sheet 名称、对象名称及 drawing 路径，不猜测 Y。终端 `Y来源` 与 manifest `vertical_geometry` 记录锚点及解析 Y、来源和可用诊断。背景图及 cell-anchor 形状采用同一校准系数；absoluteAnchor 形状没有行锚点，使用保存的图片 Y 建立相对位置。若图片无有效独立双锚点、已旋转，或存在绝对锚点却缺少保存图片 Y，则整个 Sheet 保留原算法并输出未启用原因，避免混合校准。诊断包含保存 Y、行锚点 Y、校准后 Y、系数、图片上下锚点及 srcRect 四边裁剪原始值（仅诊断，不修改纹理）。组合图形仍只读取顶层外框。
 
-`xlsx_spatial.ts` 仍返回以 A1 左上角为原点的 `bounds_emu` 和 `vertices_px`；`cad_service.ts` 再将**每个 Sheet 的底图左上角移到局部 (0,0)**，所有形状同步减去该 Sheet 图片的坐标偏移。这样 Fab 和 Subfab 通过各自的图纸原点使用统一的相机位置、朝向和缩放，不受原始单元格排版起点影响。
+`src/core/xlsx_spatial.ts` 仍返回以 A1 左上角为原点的 `bounds_emu` 和 `vertices_px`；`src/core/cad_service.ts` 再将**每个 Sheet 的底图左上角移到局部 (0,0)**，所有形状同步减去该 Sheet 图片的坐标偏移。这样 Fab 和 Subfab 通过各自的图纸原点使用统一的相机位置、朝向和缩放，不受原始单元格排版起点影响。
 
 - 普通滚轮：CAD 两层同步缩放；按住鼠标左键滚轮：全页面 CSS 缩放（50%–200%，左右区一致）；Ctrl（macOS Command）+滚轮：交还浏览器默认行为。页面缩放与相机缩放独立，容器响应式重排可能调整相机适配比例。
 - 右键拖动：两层同步平移。
@@ -62,7 +131,7 @@ assets/
 
 ### Excel 形状类型
 
-`xlsx_spatial.ts` 优先根据 DrawingML 的 `prstGeom` / `txBox` 确定图形类型，必要时按 Excel 对象名称回退：
+`src/core/xlsx_spatial.ts` 优先根据 DrawingML 的 `prstGeom` / `txBox` 确定图形类型，必要时按 Excel 对象名称回退：
 
 - **文本框（恢复文字显示）**：读取 XLSX DrawingML 的富文本段落（`a:p` / `a:r`），恢复每段文字的**字体、字号（百分之一磅）、颜色（含主题配色）、粗斜体**，及 `a:bodyPr` 的内边距、垂直锚点与 `a:pPr` 的水平对齐。用透明 `CanvasTexture` 把文字绘制在对应文本框平面上，随其**位置、尺寸及旋转角度**同步变化；画布沿用 XLSX 每层统一的 X/Y 坐标比例尺。文本框填充与边框颜色继续使用 XLSX 原始 `spPr` / `ln`，明确无边框时不额外绘制。文本框仍不参与点击选中，其文字也继续用于左下角悬停提示及 SVG 目录定位。
 - **椭圆**：以保存的外框中心为椭圆中心，X/Y 半轴分别为原始宽度/高度的一半，保留旋转角度。填充、轮廓与拾取共用真实尺寸；使用解析几何判断旋转椭圆与矩形的关系：**完整包含 → Z=矩形顶面高度；与唯一矩形部分相交/外部相切 → Z=0.5×矩形高度；全部在外部 → Z=0**。如果一个椭圆碰到两个或以上矩形，启动时直接报错终止。
@@ -141,24 +210,28 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 
 ## 开发与双轨验证
 
+源代码位于 `src/`，开发数据位于根目录 `assets/`，根目录保留 `build.ts`、配置文件与 `tests/`。发布产物位于 `dist/`，HTTP 路由 `/viewer/` 不变。
+
 主要模块：
 
 | 文件 | 职责 |
 | --- | --- |
-| `main.ts` | 本地 HTTP / 网络服务、工作簿更新、场景 API |
-| `xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
-| `cad_service.ts`、`cad_validation.ts` | CAD 数据组织与几何校验 |
-| `cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
-| `cad_viewer.js` | Three.js 交互、图表叠加与场景恢复 |
-| `cad_geometry.mjs`、`cad_ui.mjs` | 几何、交互和 SVG 样式辅助逻辑 |
-| `scene_store.ts` | 场景 JSON 校验及原子增量保存 |
+| `src/hosts/node.ts`、`build.ts` | 开发入口、前后端完整打包 |
+| `src/core/application.ts`、`src/hosts/node.ts` | HTTP / 工作簿 / 场景 API 及独立发布入口 |
+| `src/core/xlsx_spatial.ts` | XLSX DrawingML 图元、图片及空间坐标解析 |
+| `src/core/cad_service.ts`（校验由 XLSX 解析和共享几何模块负责） | CAD 数据组织与几何校验 |
+| `src/core/cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
+| `src/shared/browser/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
+| `src/shared/cad_geometry.ts`、`src/shared/browser/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
+| `src/core/scene_store.ts` | 场景 JSON 校验及原子增量保存 |
 
 运行 Typescript 测试并生成报告：
 
 ```bash
-Typescript tests/run_tests.ts
+npm test
 ```
 
-与 `.github/workflows/test.yml` 使用相同的 unittest 测试组，分别由 Ubuntu/Typescript 3.12 和 Windows/Typescript 3.14 运行，并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.mjs tests/test_cad_ui.mjs` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。通过与失败都自动生成并上传 `test_report.md`；main 的自动报告回写不会再次触发 CI。
+与 `.github/workflows/test.yml` 使用相同的 Node.js 测试组，分别由 Ubuntu 24.04、Windows 和 macOS / Node.js 24 运行（macOS 专测真实 JXA 及服务端，浏览器 WebGL 测试在 Windows/Ubuntu；Windows 真实 cscript）并验证 `cad_viewer.js` 的模块语法。新增 XLSX alt/title 属性测试、BODYv2 子目录时间戳与成对图片安全匹配测试、图像比例尺与分隔条限位测试。测试覆盖图纸解析、零点转换、图片唯一性、形状分类、矩形 X/Y 高度后缀、旋转矩形面积重叠校验、圆与矩形的完全包含/部分相交/完全分离及多矩形相交终止、网页静态资源、两处拖动布局和  HTTP 接口。另使用 `node --test tests/test_cad_geometry.ts tests/test_cad_ui.ts` 对实际浏览器共享的几何、层级选中与响应式 SVG 适配算法执行独立 JS 单元测试。新增独立发布验证：构建后把运行所需文件复制到仓库之外的临时目录，从另一个工作目录直接用原生 osascript 或 cscript 启动独立发布脚本（Windows 自动搜索脚本目录中的清单，也覆盖显式指定清单），验证 XLSX / GIF / SVG / CSV / 场景保存；同时验证重复构建不覆盖 dist/assets 中的工程数据。通过与失败都自动生成并上传 `test_report.md`。
 
 **真实 XLSX 内嵌图片与图元的相对位置，以及右侧两张 SVG 的叠加效果仍需要 Windows 浏览器视觉验证**，CI 无法代替实际资源检查。
+
