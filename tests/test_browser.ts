@@ -245,3 +245,37 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
   }finally{await browser.close();}
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
 });
+
+test('calibrated reference SVG supports zoom-safe logarithmic point picking and colored labels',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-calibration-'));
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="white"/><path d="M0 180 L140 15 L300 170" stroke="#0000ff" stroke-width="7" fill="none"/></svg>';
+ const calibration={svg:{width:300,height:200,viewBox:[0,0,300,200]},plot:{x1:30,x2:270,y1:20,y2:180},
+  axes:{x:{type:'log',min:1,max:1000,unit:'Hz'},y:{type:'log',min:0.1,max:100,unit:'μm/s'}}};
+ for(const name of ['PSD_base','1-3-Octave_base']){
+  writeFileSync(join(root,name+'.svg'),svg);writeFileSync(join(root,name+'.json'),JSON.stringify(calibration));
+ }
+ const {server}=await createApplication(root);
+ try{
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+  const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  try{
+   const page=await browser.newPage({viewport:{width:1200,height:800}}),errors:string[]=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
+   await page.waitForSelector('#psd-overlays .calibration-hover');
+   await page.evaluate(()=>{document.documentElement.style.zoom='1.25';});
+   const clickChart=async(key:string)=>{
+    const image=page.locator('#'+key+'-reference'),box=await image.boundingBox();assert.ok(box);
+    await page.mouse.click(box.x+box.width*(70/300),box.y+box.height*(97.5/200));
+    const marker=page.locator('#'+key+'-overlays .calibration-marker').last();
+    await marker.waitFor({state:'visible'});
+    const text=await marker.textContent();assert.match(text||'','@.*Hz');
+    assert.equal(await marker.evaluate((e:any)=>getComputedStyle(e).color),'rgb(0, 0, 255)');
+    return text;
+   };
+   const psd=await clickChart('psd'),octave=await clickChart('octave');
+   assert.equal(psd,octave);
+   assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+ }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
+});
