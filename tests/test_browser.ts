@@ -297,11 +297,16 @@ test('calibrated reference SVG supports zoom-safe logarithmic point picking and 
      dotWidth:getComputedStyle(e,'::after').width
     }));
     assert.equal(style.color,'rgb(255, 0, 0)');
-    assert.equal(style.background,'rgba(0, 0, 0, 0)');
+    assert.equal(style.background,'rgb(255, 255, 255)');
     assert.notEqual(style.dot,'none');assert.equal(style.dotWidth,'7px');
+    assert.equal(await marker.evaluate((e:any)=>getComputedStyle(e).pointerEvents),'auto');
     const box=await marker.boundingBox();assert.ok(box);
     assert.ok(Math.abs(box.x+box.width/2-point.x)<2,'label center must align with click X');
     assert.ok(Math.abs(box.y+box.height-point.y)<2,'label bottom edge must align with click Y');
+    await marker.click();
+    await marker.waitFor({state:'detached'});
+    assert.equal(await page.locator('#'+key+'-overlays .calibration-marker').count(),0,
+      'clicking the label should remove its label and dot');
     return text;
    };
    const psd=await clickChart('psd'),octave=await clickChart('octave');

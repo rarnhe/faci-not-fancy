@@ -1038,6 +1038,10 @@ function installCalibrationPicking(key,calibration) {
     marker.dataset.svgX=String(hit.point.x);marker.dataset.svgY=String(hit.point.y);
     marker.style.color=hit.color;
     marker.textContent=formatCalibrationValue(hit.data.y)+'@'+formatCalibrationValue(hit.data.x)+calibration.axes.x.unit;
+    marker.addEventListener('click',event=>{
+      event.stopPropagation();
+      marker.remove();
+    });
     overlays.append(marker);
     calibrationLabelPosition(marker,overlays,hit.point.x,hit.point.y,calibration);
   });
