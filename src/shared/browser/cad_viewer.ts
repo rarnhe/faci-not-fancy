@@ -955,9 +955,9 @@ function calibrationColor(base,svgPoint,key) {
   const baseRect=base.element.getBoundingClientRect();
   ctx.clearRect(0,0,canvas.width,canvas.height);
   ctx.drawImage(base.element,0,0,canvas.width,canvas.height);
-  for(const entry of overlaySelections.values()) {
-    const image=entry[key]?.element;
-    if(!image?.complete||!image.naturalWidth) continue;
+  const overlayPane=document.getElementById(key+'-overlays');
+  for(const image of overlayPane?.querySelectorAll('.reference-overlay-image')||[]) {
+    if(!image.complete||!image.naturalWidth) continue;
     const r=image.getBoundingClientRect();
     const x=(r.left-baseRect.left)/baseRect.width*canvas.width;
     const y=(r.top-baseRect.top)/baseRect.height*canvas.height;
