@@ -6,9 +6,9 @@ const source={svg:{width:900,height:900,viewBox:[0,0,900,900]},plot:{x1:135,x2:9
 test('SVG calibration maps plot coordinates through logarithmic axes',()=>{
  const c=parseSvgCalibration(source),p=svgPointToData(c,135,63);
  assert.deepEqual(p,{x:0.3,y:180});
- const q=svgPointToData(c,900,810);
+ const q=svgPointToData(c,900,810);assert.ok(q);
  assert.ok(Math.abs(q.x-1000)<1e-9);assert.ok(Math.abs(q.y-0.01)<1e-12);
- const mid=svgPointToData(c,517.5,436.5);
+ const mid=svgPointToData(c,517.5,436.5);assert.ok(mid);
  assert.ok(Math.abs(mid.x-Math.sqrt(300))<1e-9);
  assert.ok(Math.abs(mid.y-Math.sqrt(1.8))<1e-9);
  assert.equal(svgPointToData(c,134,63),null);
