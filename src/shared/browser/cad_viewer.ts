@@ -1025,7 +1025,7 @@ function installCalibrationPicking(key,calibration) {
     const hit=readPoint(event);
     if(!hit||!hit.color) {hover.hidden=true;return;}
     hover.hidden=false;hover.style.color=hit.color;
-    hover.textContent='{'+formatCalibrationValue(hit.data.y)+'@'+formatCalibrationValue(hit.data.x)+calibration.axes.x.unit+'}';
+    hover.textContent=formatCalibrationValue(hit.data.y)+'@'+formatCalibrationValue(hit.data.x)+calibration.axes.x.unit;
     place(hover,event);
   });
   frame.addEventListener('pointerleave',()=>{hover.hidden=true;});
@@ -1037,7 +1037,7 @@ function installCalibrationPicking(key,calibration) {
     marker.className='calibration-marker';marker.dataset.chartKey=key;
     marker.dataset.svgX=String(hit.point.x);marker.dataset.svgY=String(hit.point.y);
     marker.style.color=hit.color;
-    marker.textContent='{'+formatCalibrationValue(hit.data.y)+'@'+formatCalibrationValue(hit.data.x)+calibration.axes.x.unit+'}';
+    marker.textContent=formatCalibrationValue(hit.data.y)+'@'+formatCalibrationValue(hit.data.x)+calibration.axes.x.unit;
     overlays.append(marker);
     calibrationLabelPosition(marker,overlays,hit.point.x,hit.point.y,calibration);
   });

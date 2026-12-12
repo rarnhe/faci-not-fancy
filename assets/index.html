@@ -154,14 +154,13 @@ body.dragging-divider.vertical{cursor:row-resize}
  .cad-selection{bottom:6px;left:6px;font-size:11px}
  #reset-view{top:6px;right:6px}
 }
-.calibration-hover,.calibration-marker{position:absolute;z-index:4;transform:translate(-50%,-50%);pointer-events:none;
-  padding:2px 5px;border:1px solid currentColor;border-radius:3px;background:#ffffffed;
-  color:#111;font:12px/1.35 "Segoe UI","Microsoft YaHei",sans-serif;white-space:nowrap;
-  box-shadow:0 1px 4px #0002}
+.calibration-hover,.calibration-marker{position:absolute;z-index:4;transform:translate(-50%,-100%);pointer-events:none;
+  padding:2px 5px;border:1px solid currentColor;border-radius:3px;background:transparent;
+  color:#111;font:12px/1.35 "Segoe UI","Microsoft YaHei",sans-serif;white-space:nowrap}
 .calibration-hover{opacity:.82;border-style:dashed}
 .calibration-marker{font-weight:600}
-.calibration-marker::before,.calibration-hover::before{content:"";position:absolute;left:50%;top:-5px;width:5px;height:5px;
-  transform:translateX(-50%);border-radius:50%;background:currentColor}
+.calibration-marker::after,.calibration-hover::after{content:"";position:absolute;left:50%;bottom:0;width:7px;height:7px;
+  transform:translate(-50%,50%);border-radius:50%;background:currentColor;box-shadow:0 0 0 1px #fff}
 </style>
 
 </head>

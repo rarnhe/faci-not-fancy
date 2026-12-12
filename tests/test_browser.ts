@@ -276,12 +276,32 @@ test('calibrated reference SVG supports zoom-safe logarithmic point picking and 
    },overlaySvg);
    await page.evaluate(()=>{document.documentElement.style.zoom='1.25';});
    const clickChart=async(key:string)=>{
-    const image=page.locator('#'+key+'-reference'),box=await image.boundingBox();assert.ok(box);
-    await page.mouse.click(box.x+box.width*(70/300),box.y+box.height*(97.5/200));
+    const image=page.locator('#'+key+'-reference');
+    const point=await image.evaluate((el:any)=>{
+     const r=el.getBoundingClientRect();
+     return {x:r.left+r.width*(70/300),y:r.top+r.height*(97.5/200)};
+    });
+    // Dispatch on the frame to test the delegated click handler independently
+    // of browser hit-testing around the transparent SVG overlay.
+    await page.locator('#'+key+'-frame').evaluate((el:any,p:any)=>{
+     el.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:p.x,clientY:p.y,button:0}));
+    },point);
     const marker=page.locator('#'+key+'-overlays .calibration-marker').last();
-    await marker.waitFor({state:'visible'});
-    const text=await marker.textContent();assert.match(text||'',/@.*Hz/);
-    assert.equal(await marker.evaluate((e:any)=>getComputedStyle(e).color),'rgb(255, 0, 0)');
+    await marker.waitFor({state:'attached'});
+    const text=await marker.textContent();assert.match(text||'',/^[^{}]+@[^{}]+Hz$/);
+    const style=await marker.evaluate((e:any)=>({
+     color:getComputedStyle(e).color,
+     background:getComputedStyle(e).backgroundColor,
+     transform:getComputedStyle(e).transform,
+     dot:getComputedStyle(e,'::after').content,
+     dotWidth:getComputedStyle(e,'::after').width
+    }));
+    assert.equal(style.color,'rgb(255, 0, 0)');
+    assert.equal(style.background,'rgba(0, 0, 0, 0)');
+    assert.notEqual(style.dot,'none');assert.equal(style.dotWidth,'7px');
+    const box=await marker.boundingBox();assert.ok(box);
+    assert.ok(Math.abs(box.x+box.width/2-point.x)<2,'label center must align with click X');
+    assert.ok(Math.abs(box.y+box.height-point.y)<2,'label bottom edge must align with click Y');
     return text;
    };
    const psd=await clickChart('psd'),octave=await clickChart('octave');
