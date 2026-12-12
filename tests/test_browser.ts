@@ -280,7 +280,7 @@ test('calibrated reference SVG supports zoom-safe logarithmic point picking and 
     await page.mouse.click(box.x+box.width*(70/300),box.y+box.height*(97.5/200));
     const marker=page.locator('#'+key+'-overlays .calibration-marker').last();
     await marker.waitFor({state:'visible'});
-    const text=await marker.textContent();assert.match(text||'','@.*Hz');
+    const text=await marker.textContent();assert.match(text||'',/@.*Hz/);
     assert.equal(await marker.evaluate((e:any)=>getComputedStyle(e).color),'rgb(255, 0, 0)');
     return text;
    };
