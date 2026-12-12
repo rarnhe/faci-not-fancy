@@ -263,7 +263,7 @@ test('calibrated reference SVG supports zoom-safe logarithmic point picking and 
    const page=await browser.newPage({viewport:{width:1200,height:800}}),errors:string[]=[];
    page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
-   await page.waitForSelector('#psd-overlays .calibration-hover');
+   await page.waitForSelector('#psd-overlays .calibration-hover',{state:'attached'});
    // Simulate the recolored chart SVG overlay used by the legend selection UI.
    await page.evaluate(async(markup:string)=>{
     for(const id of ['psd-overlays','octave-overlays']){
