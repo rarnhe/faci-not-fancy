@@ -36,7 +36,9 @@ test('native Base64 resources pass through unchanged to COM',()=>{
   script:base64(utf8('export const cad=true;')),
   html:base64(utf8('<!doctype html><title></title>')),
   psd:base64(utf8('<svg id="psd"/>')),
-  octave:''
+  octave:'',
+  psdJson:base64(utf8('{"axes":{"x":{"type":"log"}}}')),
+  octaveJson:''
  };
  const resources=createLazyBrowserResources(payload);
  try{
@@ -53,11 +55,13 @@ test('native Base64 resources pass through unchanged to COM',()=>{
   assert.equal(utf8Text(payloadBytes(request('/viewer/assets/PSD_base.svg').body)),'<svg id="psd"/>');
   assert.equal(utf8Text(payloadBytes(request('/viewer/assets/PSD_base.svg').body)),'<svg id="psd"/>');
   assert.equal(request('/viewer/assets/1-3-Octave_base.svg').status,404);
-  for(const [url,encoded] of [['/viewer/index.html',payload.html],['/viewer/cad_viewer.js',payload.script],['/viewer/assets/PSD_base.svg',payload.psd]]){
+  assert.equal(utf8Text(payloadBytes(request('/viewer/assets/PSD_base.json').body)),'{"axes":{"x":{"type":"log"}}}');
+  assert.equal(request('/viewer/assets/1-3-Octave_base.json').status,404);
+  for(const [url,encoded] of [['/viewer/index.html',payload.html],['/viewer/cad_viewer.js',payload.script],['/viewer/assets/PSD_base.svg',payload.psd],['/viewer/assets/PSD_base.json',payload.psdJson]]){
    const response=request(url);assert.deepEqual(response.body,{kind:'base64',data:encoded});
    sendResponse({SendBase64(_status:number,data:string){sent.push(data);return true;}},response);
   }
-  assert.deepEqual(sent,[payload.html,payload.script,payload.psd]);
+  assert.deepEqual(sent,[payload.html,payload.script,payload.psd,payload.psdJson]);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 

@@ -12,6 +12,7 @@ import {
   textboxFont,layoutTextboxText,textboxTextureResolution,
   recolorablePaint,recolorCssDeclarations,recolorSvgMarkup,
   SVG_COLOR_CHOICES,SVG_LINE_WIDTHS,SVG_LINE_TYPES,fitLegendSubmenu,nextPageZoom,mergeSvgStyle,svgCurveNodes,restyleSvgMarkup,
+  svgLegendOriginalColor,
   cadOutlineSpec,recolorOctaveGeometry,octavePointScale,octavePointNodes,octaveLineNodes,
   cadOutlineSegments,rectangleHasAltText,planarOutlineVertices,
 } from '../src/shared/browser/cad_ui.ts';
@@ -608,6 +609,29 @@ test('empty alternative text uses same planar outline coordinates as sensor geom
 test('original SVG color is unset, and width/dash do not select a color',()=>{
   assert.deepEqual(mergeSvgStyle({}),{color:null,lineWidth:null,lineStyle:null});
   assert.deepEqual(mergeSvgStyle({}, {lineWidth:3}),{color:null,lineWidth:3,lineStyle:null});
+});
+
+test('legend source color is used only when each SVG has one matching data-series color',()=>{
+  const makeSvg=(color,secondColor=null)=>{
+    class Node {
+      constructor(localName,attrs={},parentElement=null){Object.assign(this,{localName,attrs,parentElement});}
+      getAttribute(key){return this.attrs[key]??null;}
+      hasAttribute(key){return Object.hasOwn(this.attrs,key);}
+      matches(){return false;}
+    }
+    const root=new Node('svg');
+    const first=new Node('path',{id:'curve_1',stroke:color,d:'M0 0 L1 2 L3 1'},root);
+    const nodes=[root,first];
+    if(secondColor) nodes.push(new Node('path',{id:'curve_2',stroke:secondColor,d:'M0 0 L1 3 L3 2'},root));
+    return {documentElement:root,getElementsByTagName:name=>name==='*'?nodes:[]};
+  };
+  const psd=svgLegendOriginalColor(makeSvg('#123456'),'psd');
+  const octave=svgLegendOriginalColor(makeSvg('#123456'),'octave');
+  assert.equal(psd,'#123456');
+  assert.equal(octave,'#123456');
+  assert.equal(psd,octave);
+  assert.equal(svgLegendOriginalColor(makeSvg('#123456','#654321'),'psd'),null);
+  assert.notEqual(psd,svgLegendOriginalColor(makeSvg('#654321'),'octave'));
 });
 
 test('legend submenu fits below/above and on either side, even if neither side fits',()=>{

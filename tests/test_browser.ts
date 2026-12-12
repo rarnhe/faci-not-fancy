@@ -245,3 +245,73 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
   }finally{await browser.close();}
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
 });
+
+test('calibrated reference SVG supports zoom-safe logarithmic point picking and colored labels',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-calibration-'));
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="white"/><path d="M0 180 L140 15 L300 170" stroke="#ff0000" stroke-width="7" fill="none"/></svg>';
+ const overlaySvg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><path d="M0 180 L140 15 L300 170" stroke="#ff0000" stroke-width="7" fill="none"/></svg>';
+ const calibration={svg:{width:300,height:200,viewBox:[0,0,300,200]},plot:{x1:30,x2:270,y1:20,y2:180},
+  axes:{x:{type:'log',min:1,max:1000,unit:'Hz'},y:{type:'log',min:0.1,max:100,unit:'μm/s'}}};
+ for(const name of ['PSD_base','1-3-Octave_base']){
+  writeFileSync(join(root,name+'.svg'),svg);writeFileSync(join(root,name+'.json'),JSON.stringify(calibration));
+ }
+ const {server}=await createApplication(root);
+ try{
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+  const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  try{
+   const page=await browser.newPage({viewport:{width:1200,height:800}}),errors:string[]=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
+   await page.waitForSelector('#psd-overlays .calibration-hover',{state:'attached'});
+   // Simulate the recolored chart SVG overlay used by the legend selection UI.
+   await page.evaluate(async(markup:string)=>{
+    for(const id of ['psd-overlays','octave-overlays']){
+     const image=document.createElement('img');image.className='reference-overlay-image';
+     const base=document.getElementById(id==='psd-overlays'?'psd-reference':'octave-reference') as HTMLImageElement;
+     image.style.width=base.style.width;image.style.height=base.style.height;
+     image.src=URL.createObjectURL(new Blob([markup],{type:'image/svg+xml'}));
+     document.getElementById(id)!.append(image);await image.decode();
+    }
+   },overlaySvg);
+   await page.evaluate(()=>{document.documentElement.style.zoom='1.25';});
+   const clickChart=async(key:string)=>{
+    const image=page.locator('#'+key+'-reference');
+    const point=await image.evaluate((el:any)=>{
+     const r=el.getBoundingClientRect();
+     return {x:r.left+r.width*(70/300),y:r.top+r.height*(97.5/200)};
+    });
+    // Dispatch on the frame to test the delegated click handler independently
+    // of browser hit-testing around the transparent SVG overlay.
+    await page.locator('#'+key+'-frame').evaluate((el:any,p:any)=>{
+     el.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:p.x,clientY:p.y,button:0}));
+    },point);
+    const marker=page.locator('#'+key+'-overlays .calibration-marker').last();
+    await marker.waitFor({state:'attached'});
+    const text=await marker.textContent();assert.match(text||'',/^[^{}]+@[^{}]+Hz$/);
+    const style=await marker.evaluate((e:any)=>({
+     color:getComputedStyle(e).color,
+     background:getComputedStyle(e).backgroundColor,
+     transform:getComputedStyle(e).transform,
+     dot:getComputedStyle(e,'::after').content,
+     dotWidth:getComputedStyle(e,'::after').width
+    }));
+    assert.equal(style.color,'rgb(255, 0, 0)');
+    assert.equal(style.background,'rgb(255, 255, 255)');
+    assert.notEqual(style.dot,'none');assert.equal(style.dotWidth,'7px');
+    assert.equal(await marker.evaluate((e:any)=>getComputedStyle(e).pointerEvents),'auto');
+    const box=await marker.boundingBox();assert.ok(box);
+    assert.ok(Math.abs(box.x+box.width/2-point.x)<2,'label center must align with click X');
+    assert.ok(Math.abs(box.y+box.height-point.y)<2,'label bottom edge must align with click Y');
+    await marker.click();
+    await marker.waitFor({state:'detached'});
+    assert.equal(await page.locator('#'+key+'-overlays .calibration-marker').count(),0,
+      'clicking the label should remove its label and dot');
+    return text;
+   };
+   const psd=await clickChart('psd'),octave=await clickChart('octave');
+   assert.ok(psd&&octave,'both reference charts should create their own labels');
+   assert.deepEqual(errors,[]);
+  }finally{await browser.close();}
+ }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
+});

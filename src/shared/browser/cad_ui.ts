@@ -407,6 +407,37 @@ export function mergeSvgStyle(previous,patch={}) {
   return {color:style.color,lineWidth:style.lineWidth,lineStyle:style.lineStyle};
 }
 
+function normalizedSvgColor(value) {
+  const color=String(value??'').trim().toLowerCase();
+  const short=/^#([0-9a-f]{3})$/.exec(color);
+  if(short) return '#'+[...short[1]].map(ch=>ch+ch).join('');
+  const rgb=/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(color);
+  if(rgb) return '#'+rgb.slice(1).map(n=>Number(n).toString(16).padStart(2,'0')).join('');
+  return color;
+}
+
+/** Return a source data-series color only when that SVG uses one unambiguous color. */
+export function svgLegendOriginalColor(xml,kind='psd') {
+  const strokeRules=paintRules(xml);
+  const fillRules=kind==='octave'?paintRules(xml,'fill'):null;
+  const nodes=kind==='octave'?octaveLineNodes(xml):svgCurveNodes(xml);
+  const colors=[];
+  for(const node of nodes) {
+    const color=resolvedPaint(node,strokeRules);
+    if(recolorablePaint(color)) colors.push(normalizedSvgColor(color));
+  }
+  if(!colors.length && kind==='octave') {
+    for(const node of octavePointNodes(xml)) {
+      const fill=resolvedPaint(node,fillRules,'fill');
+      const stroke=resolvedPaint(node,strokeRules);
+      const color=recolorablePaint(fill)?fill:stroke;
+      if(recolorablePaint(color)) colors.push(normalizedSvgColor(color));
+    }
+  }
+  const unique=[...new Set(colors)];
+  return unique.length===1?unique[0]:null;
+}
+
 const PROTECTED_SVG=/^(?:defs|mask|clippath|filter|marker|pattern|symbol|lineargradient|radialgradient|metadata|title|desc|text|tspan)$/i;
 const AUXILIARY_SVG=/(?:^|[\s_.-])(?:axes?|axis|grid(?:lines?)?|[xy]?ticks?|spines?|legend|labels?|background|frame|border|patch|matplotlib\.axis)(?=$|[\s_.-]|\d)/i;
 const CURVE_SVG=/(?:^|[\s_.-])(?:curve|series|trace|spectrum|psd|octave|data-series|line2d)(?=$|[\s_.-]|\d)/i;

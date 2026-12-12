@@ -16,7 +16,7 @@ export const json=(value:unknown,status=200)=>response(status,'application/json;
 function text(value:string,type:string){return response(200,type,{kind:'text',data:value});}
 function asset(fs:FilePort,root:string,parts:string[]){
  if(parts.length<1||parts.length>2||!parts.every(validName))throw Error('invalid asset path');
- if(!/\.(svg|csv)$/i.test(parts[parts.length-1]))throw Error('private asset');
+ if(!/\.(svg|csv|json)$/i.test(parts[parts.length-1]))throw Error('private asset');
  if(fs.stat(root)!=='directory')throw Error('invalid asset root');
  let p=root;for(let i=0;i<parts.length;i++){p=fs.join(p,parts[i]);if(fs.stat(p)!==(i===parts.length-1?'file':'directory'))throw Error('invalid asset');}
  return p;
@@ -93,13 +93,23 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    if(p.indexOf('/viewer/assets/')===0){
     const parts=p.slice('/viewer/assets/'.length).split('/').map(decodeURIComponent);
     const svgHeaders={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"};
-    if(resources.embedded&&parts.length===1&&(parts[0].toLowerCase()==='psd_base.svg'||parts[0].toLowerCase()==='1-3-octave_base.svg')){
-     const embedded=resources.embedded,isPsd=parts[0].toLowerCase()==='psd_base.svg';
-     const available=isPsd?(embedded.psdAvailable===undefined?(embedded.psd!==null&&embedded.psd!==undefined):embedded.psdAvailable):(embedded.octaveAvailable===undefined?(embedded.octave!==null&&embedded.octave!==undefined):embedded.octaveAvailable);
-     if(!available)return json({error:'reference unavailable at build time'},404);
-     if(embedded.encoded)return response(200,'image/svg+xml',{kind:'base64',data:isPsd?embedded.encoded.psd:embedded.encoded.octave},svgHeaders);
-     const data=isPsd?(embedded.loadPsd?embedded.loadPsd():embedded.psd):(embedded.loadOctave?embedded.loadOctave():embedded.octave);
-     return data===null||data===undefined?json({error:'reference unavailable at build time'},404):response(200,'image/svg+xml',data,svgHeaders);
+    if(resources.embedded&&parts.length===1){
+     const name=parts[0].toLowerCase(),isPsd=name==='psd_base.svg'||name==='psd_base.json',isOctave=name==='1-3-octave_base.svg'||name==='1-3-octave_base.json';
+     if(isPsd||isOctave){
+      const isJson=name.endsWith('.json'),embedded=resources.embedded;
+      const available=isPsd
+       ?(isJson?(embedded.psdJsonAvailable??(embedded.psdJson!==null&&embedded.psdJson!==undefined)):(embedded.psdAvailable??(embedded.psd!==null&&embedded.psd!==undefined)))
+       :(isJson?(embedded.octaveJsonAvailable??(embedded.octaveJson!==null&&embedded.octaveJson!==undefined)):(embedded.octaveAvailable??(embedded.octave!==null&&embedded.octave!==undefined)));
+      if(!available)return json({error:'reference unavailable at build time'},404);
+      if(embedded.encoded){
+       const data=isPsd?(isJson?embedded.encoded.psdJson:embedded.encoded.psd):(isJson?embedded.encoded.octaveJson:embedded.encoded.octave);
+       return response(200,isJson?'application/json; charset=utf-8':'image/svg+xml',{kind:'base64',data},isJson?{}:svgHeaders);
+      }
+      const data=isPsd
+       ?(isJson?(embedded.loadPsdJson?embedded.loadPsdJson():embedded.psdJson):(embedded.loadPsd?embedded.loadPsd():embedded.psd))
+       :(isJson?(embedded.loadOctaveJson?embedded.loadOctaveJson():embedded.octaveJson):(embedded.loadOctave?embedded.loadOctave():embedded.octave));
+      return data===null||data===undefined?json({error:'reference unavailable at build time'},404):response(200,isJson?'application/json; charset=utf-8':'image/svg+xml',data,isJson?{}:svgHeaders);
+     }
     }
     const f=asset(fs,root,parts),svg=extname(f).toLowerCase()==='.svg';
     return response(200,svg?'image/svg+xml':'text/csv; charset=utf-8',fs.readBytes(f,128*1024*1024),svg?svgHeaders:{});
