@@ -1,5 +1,14 @@
 export type Axis = 'X'|'Y'|'Z';
 export interface MeasurementKey {folder:string;match:string;timestamp:string;axis:Axis}
+export type ChartType = 'psd'|'octave';
+export interface SceneMarker {type:ChartType;x:number;y:number}
+export interface SceneOverlay {
+ key:string;
+ label:string;
+ color:string|null;
+ line:{lineWidth:number|null;lineStyle:string|null};
+ marker:SceneMarker[];
+}
 export interface Bounds {x:number;y:number;width:number;height:number}
 export interface Paint {fill:string;outline:string}
 export interface DrawingObject {

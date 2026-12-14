@@ -246,71 +246,171 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
 });
 
-test('calibrated reference SVG supports zoom-safe logarithmic point picking and colored labels',async()=>{
- const root=mkdtempSync(join(tmpdir(),'faci-calibration-'));
- const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><rect width="300" height="200" fill="white"/><path d="M0 180 L140 15 L300 170" stroke="#ff0000" stroke-width="7" fill="none"/></svg>';
- const overlaySvg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><path d="M0 180 L140 15 L300 170" stroke="#ff0000" stroke-width="7" fill="none"/></svg>';
- const calibration={svg:{width:300,height:200,viewBox:[0,0,300,200]},plot:{x1:30,x2:270,y1:20,y2:180},
-  axes:{x:{type:'log',min:1,max:1000,unit:'Hz'},y:{type:'log',min:0.1,max:100,unit:'μm/s'}}};
- for(const name of ['PSD_base','1-3-Octave_base']){
-  writeFileSync(join(root,name+'.svg'),svg);writeFileSync(join(root,name+'.json'),JSON.stringify(calibration));
+test('SVG markers follow the picked legend across zoom, recoloring, removal and scene reload',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-markers-'));
+ prepare(root);
+ const svg=(body:string)=>'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="10 20 300 200"><g transform="translate(10 20)">'+body+'</g></svg>';
+ for(const suffix of ['PSD','1-3-Octave']){
+  const base=join(root,suffix+'_base');
+  writeFileSync(base+'.svg',svg('<rect width="300" height="200" fill="white"/><path d="M30 65 H270" stroke="red"/>'));
+  const axes=suffix==='PSD'
+   ?{x:{type:'log',min:1,max:1000,unit:'Hz'},y:{type:'log',min:1e-13,max:1e-5,unit:'g'}}
+   :{x:{type:'linear',min:0,max:100,unit:'Hz'},y:{type:'linear',min:-50,max:50,unit:'μm/s'}};
+  writeFileSync(base+'.json',JSON.stringify({svg:{width:300,height:200,viewBox:[10,20,300,200]},
+   plot:{x1:40,x2:280,y1:40,y2:200},axes}));
+  for(const axis of ['X','Y']){
+   const path=axis==='X'?'M30 100 L150 100 L270 100':'M30 40 L150 100 L270 160';
+   const extra=axis==='Y'?'<path class="grid" d="M30 75 L150 75 L270 75" stroke="gray"/>':'';
+   writeFileSync(join(root,'Z_MACHINE','Z_MACHINE_'+DATE+'_+'+axis+'_'+suffix+'.svg'),
+    svg(extra+'<path class="curve" d="'+path+'" stroke="#123456" fill="none"/>'));
+  }
  }
  const {server}=await createApplication(root);
  try{
   await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');
   const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   try{
-   const page=await browser.newPage({viewport:{width:1200,height:800}}),errors:string[]=[];
+   const page=await browser.newPage({viewport:{width:1400,height:900}}),errors:string[]=[];
    page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
-   await page.waitForSelector('#psd-overlays .calibration-hover',{state:'attached'});
-   // Simulate the recolored chart SVG overlay used by the legend selection UI.
-   await page.evaluate(async(markup:string)=>{
-    for(const id of ['psd-overlays','octave-overlays']){
-     const image=document.createElement('img');image.className='reference-overlay-image';
-     const base=document.getElementById(id==='psd-overlays'?'psd-reference':'octave-reference') as HTMLImageElement;
-     image.style.width=base.style.width;image.style.height=base.style.height;
-     image.src=URL.createObjectURL(new Blob([markup],{type:'image/svg+xml'}));
-     document.getElementById(id)!.append(image);await image.decode();
-    }
-   },overlaySvg);
-   await page.evaluate(()=>{document.documentElement.style.zoom='1.25';});
-   const clickChart=async(key:string)=>{
-    const image=page.locator('#'+key+'-reference');
-    const point=await image.evaluate((el:any)=>{
-     const r=el.getBoundingClientRect();
-     return {x:r.left+r.width*(70/300),y:r.top+r.height*(97.5/200)};
-    });
-    // Dispatch on the frame to test the delegated click handler independently
-    // of browser hit-testing around the transparent SVG overlay.
-    await page.locator('#'+key+'-frame').evaluate((el:any,p:any)=>{
-     el.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:p.x,clientY:p.y,button:0}));
-    },point);
-    const marker=page.locator('#'+key+'-overlays .calibration-marker').last();
-    await marker.waitFor({state:'attached'});
-    const text=await marker.textContent();assert.match(text||'',/^[^{}]+@[^{}]+Hz$/);
-    const style=await marker.evaluate((e:any)=>({
-     color:getComputedStyle(e).color,
-     background:getComputedStyle(e).backgroundColor,
-     transform:getComputedStyle(e).transform,
-     dot:getComputedStyle(e,'::after').content,
-     dotWidth:getComputedStyle(e,'::after').width
-    }));
-    assert.equal(style.color,'rgb(255, 0, 0)');
-    assert.equal(style.background,'rgb(255, 255, 255)');
-    assert.notEqual(style.dot,'none');assert.equal(style.dotWidth,'7px');
-    assert.equal(await marker.evaluate((e:any)=>getComputedStyle(e).pointerEvents),'auto');
-    const box=await marker.boundingBox();assert.ok(box);
-    assert.ok(Math.abs(box.x+box.width/2-point.x)<2,'label center must align with click X');
-    assert.ok(Math.abs(box.y+box.height-point.y)<2,'label bottom edge must align with click Y');
-    await marker.click();
-    await marker.waitFor({state:'detached'});
-    assert.equal(await page.locator('#'+key+'-overlays .calibration-marker').count(),0,
-      'clicking the label should remove its label and dot');
-    return text;
+   await page.waitForFunction(()=>document.querySelectorAll('svg.calibration-overlay').length===2);
+   const chartPoint=async(type:string,x:number,y:number)=>{
+    const r=await page.locator('#'+type+'-reference').boundingBox();assert.ok(r);
+    return {x:r.x+r.width*x/300,y:r.y+r.height*y/200};
    };
-   const psd=await clickChart('psd'),octave=await clickChart('octave');
-   assert.ok(psd&&octave,'both reference charts should create their own labels');
+   const click=async(type:string,x:number,y:number)=>{
+    const p=await chartPoint(type,x,y);
+    await page.mouse.click(p.x,p.y);
+    return p;
+   };
+   const markers=page.locator('g.calibration-marker'),lines=page.locator('.reference-log-line');
+   await click('psd',80,65);
+   assert.equal(await markers.count(),0,'base guidelines have no owner');
+   // Select two real SVG pairs via the CAD context menu.
+   const ellipse=await page.evaluate(async()=>{
+    const url='/viewer/cad_viewer.js',layer=(await import(url)).layers[0];
+    const mesh=layer.hoverable.find((m:any)=>m.userData.cadObject.shape_kind==='ellipse');
+    layer.scene.updateMatrixWorld(true);layer.camera.updateMatrixWorld(true);
+    const v=mesh.getWorldPosition(layer.camera.position.clone()).project(layer.camera);
+    const r=layer.renderer.domElement.getBoundingClientRect();
+    return {x:r.left+(v.x+1)*r.width/2,y:r.top+(1-v.y)*r.height/2};
+   });
+   await page.mouse.click(ellipse.x,ellipse.y,{button:'right'});
+   await page.locator('#fab-stage button[data-timestamp="'+DATE+'"]').click();
+   for(const [index,axis] of ['X','Y'].entries()){
+    await page.locator('#fab-stage .cad-submenu button[aria-label="'+axis+'"]').click();
+    await lines.nth(index).waitFor();
+   }
+   await page.keyboard.press('Escape');
+   const [keyX,keyY]=await lines.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-legend')!));
+   assert.equal(JSON.parse(keyX).axis,'X');assert.equal(JSON.parse(keyY).axis,'Y');
+   const owners=()=>markers.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-overlay-key')));
+   const menu=page.locator('#legend-context-menu');
+   const action=async(i:number,name:string,choice?:string)=>{
+    await lines.nth(i).click({button:'right'});
+    await menu.getByText(name,{exact:true}).click();
+    if(choice)await menu.getByText(choice,{exact:true}).click();
+    await menu.waitFor({state:'hidden'});
+   };
+   await action(1,'线色 ›','红色');
+   await click('psd',80,75);
+   assert.equal(await markers.count(),0,'grid is excluded from the curve mask');
+   const zoom=async(scale:number)=>{
+    await page.evaluate(async scale=>{
+     const current=Number(document.documentElement.style.zoom)||1;
+     window.dispatchEvent(new WheelEvent('wheel',{buttons:1,deltaY:-Math.log(scale/current)/0.0015}));
+     await new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
+    },scale);
+    assert.ok(Math.abs(await page.evaluate(()=>Number(document.documentElement.style.zoom))-scale)<1e-4);
+   };
+   await zoom(1.25);
+   const first=await chartPoint('psd',70,100);
+   await page.mouse.move(first.x,first.y);
+   const hover=page.locator('#psd-overlays .calibration-hover');
+   await hover.waitFor({state:'visible'});
+   const preview=await hover.textContent();
+   await page.mouse.click(first.x,first.y);
+   await markers.first().waitFor();
+   const dot=markers.first().locator('circle');
+   const initial=await dot.evaluate(e=>e.getBoundingClientRect().toJSON());
+   assert.ok(Math.abs(initial.x+initial.width/2-first.x)<0.1&&Math.abs(initial.y+initial.height/2-first.y)<0.1);
+   assert.equal(await markers.first().textContent(),preview);
+   assert.ok(Math.abs(initial.width-7*1.25)<0.1);
+   assert.match(await markers.first().textContent()||'',/^[\d.]+e-\d+@[\d.]+Hz$/);
+   assert.equal(await markers.first().locator('rect').evaluate(e=>getComputedStyle(e).fill),'rgb(255, 255, 255)');
+   await click('psd',150,100); // same color, crossing: last painted layer wins
+   await click('octave',70,100);
+   await click('octave',220,135);
+   assert.deepEqual(await owners(),[keyX,keyY,keyX,keyY]);
+   await zoom(1);
+   await action(0,'线色 ›','绿色');
+   await action(0,'重命名');
+   await page.locator('.legend-rename-input').fill('测点 X');
+   await page.keyboard.press('Enter');
+   const colors=()=>markers.evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n.querySelector('circle')!).fill));
+   const red='rgb(228, 26, 28)',green='rgb(77, 175, 74)';
+   assert.deepEqual(await colors(),[green,red,green,red]);
+   for(const type of ['psd','octave']){
+    const source=await page.locator('#'+type+'-overlays img').first().evaluate(async e=>(await fetch((e as HTMLImageElement).src)).text());
+    assert.match(source,/#4DAF4A/i);
+   }
+   const save=async()=>{
+    await page.locator('#scene-save-trigger').click();
+    await page.locator('#scene-name-input').fill('对比');
+    await page.locator('#scene-save-confirm').click();
+    await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
+    return JSON.parse(readFileSync(join(root,'drawing.json'),'utf8')).scenes[0];
+   };
+   const scene=await save(),x=scene.overlays[0];
+   assert.deepEqual(Object.keys(x),['key','label','color','line','marker']);
+   assert.equal(x.key,keyX);assert.equal(x.label,'测点 X');assert.equal(x.color,'#4DAF4A');
+   assert.deepEqual(x.line,{lineWidth:2,lineStyle:'none'});
+   assert.deepEqual(x.marker.map((m:any)=>m.type),['psd','octave']);
+   assert.ok(Math.abs(x.marker[0].x-Math.sqrt(10))<0.1&&Math.abs(x.marker[0].y-1e-9)<1e-10);
+   assert.ok(Math.abs(x.marker[1].x-100/6)<0.5&&Math.abs(x.marker[1].y)<0.5);
+
+   // The reference frame and SVG change sizes independently of the saved data.
+   let maxError=0;
+   const checkPosition=async()=>{
+    const errors=await markers.evaluateAll((nodes,overlays)=>nodes.map(n=>{
+     const type=n.getAttribute('data-chart-key');
+     const item=overlays.find((o:any)=>o.key===n.getAttribute('data-overlay-key'));
+     const m=item.marker.find((m:any)=>m.type===type);
+     const tx=type==='psd'?Math.log10(m.x)/3:m.x/100;
+     const ty=type==='psd'?(Math.log10(m.y)+13)/8:(m.y+50)/100;
+     const r=document.getElementById(type+'-reference')!.getBoundingClientRect();
+     const dot=n.querySelector('circle')!.getBoundingClientRect(),box=n.querySelector('rect')!.getBoundingClientRect();
+     const cx=dot.left+dot.width/2,cy=dot.top+dot.height/2;
+     return {dot:Math.max(Math.abs(cx-r.left-(30+240*tx)*r.width/300),Math.abs(cy-r.top-(180-160*ty)*r.height/200)),
+      label:Math.max(Math.abs(box.left+box.width/2-cx),Math.abs(box.bottom-cy))};
+    }),scene.overlays);
+    assert.equal(errors.length,4);
+    maxError=Math.max(maxError,...errors.map(e=>e.dot));
+    assert.ok(maxError<0.1,'marker error in CSS px: '+maxError);
+    assert.ok(errors.every(e=>e.label<1),'label bottom must meet the dot');
+   };
+   await checkPosition();
+   await zoom(0.8);await checkPosition();
+   await page.locator('#reference-splitter').press('ArrowDown');await checkPosition();
+   await action(0,'关闭');
+   assert.deepEqual(await owners(),[keyY,keyY]);
+   assert.equal(await page.locator('.reference-overlay-image').count(),2);
+   await page.setViewportSize({width:1180,height:740});
+   await page.reload();
+   await page.locator('#scene-list-trigger').click();
+   await page.locator('.scene-tree-item').filter({hasText:'对比'}).click();
+   await markers.nth(3).waitFor();
+   assert.equal(await lines.first().textContent(),'测点 X');
+   assert.deepEqual(await colors(),[green,red,green,red]);
+   await checkPosition();
+   await zoom(1.25);await checkPosition();
+   console.log('Maximum SVG marker center error at 80%, 100%, 125% zoom and after reload: '+maxError.toFixed(4)+' CSS px');
+   await dot.click();
+   assert.deepEqual(await owners(),[keyY,keyX,keyY]);
+   const savedAgain=await save();
+   assert.equal(savedAgain.id,scene.id);
+   assert.deepEqual(savedAgain.overlays[0].marker,x.marker.slice(1));
+   assert.deepEqual(savedAgain.overlays[1],scene.overlays[1]);
    assert.deepEqual(errors,[]);
   }finally{await browser.close();}
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}

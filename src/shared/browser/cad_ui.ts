@@ -146,14 +146,8 @@ export function svgLegendName(catalog,axis,date) {
 }
 
 /** Stable test-data identity; match is present for both rectangle and textbox searches. */
-export function svgSelectionKey(catalog,date,axis) {
-  const key={
-    folder:String(catalog.folder||'').trim(),
-    match:String(catalog.search_identifier||catalog.identifier||catalog.folder||'').trim(),
-    timestamp:String(date||''),
-    axis:String(axis||'').toUpperCase(),
-  };
-  return JSON.stringify(key);
+export function svgSelectionKey(catalog,timestamp,axis) {
+  return JSON.stringify({folder:catalog.folder,match:catalog.search_identifier,timestamp,axis});
 }
 
 /** Fit both complete SVG images at a common pixel width; never overflow. */
@@ -634,14 +628,19 @@ export function scaleOctavePoints(xml,points,factor) {
     marker.setAttribute('markerHeight',String(h*factor));
   }
 }
-export function restyleSvgMarkup(source,requested,kind='psd') {
-  const style=mergeSvgStyle(requested);
+function parseSvgLayer(source,kind) {
   const xml=new DOMParser().parseFromString(source,'image/svg+xml');
   if(xml.getElementsByTagName('parsererror').length ||
      xml.documentElement?.localName!=='svg') throw new Error('Cannot parse original SVG source');
-  if(style.color===null && style.lineWidth===null && style.lineStyle===null) return source;
   const curves=kind==='octave'?octaveLineNodes(xml):svgCurveNodes(xml);
   const points=kind==='octave'?octavePointNodes(xml):[];
+  return {xml,curves,points};
+}
+
+export function restyleSvgMarkup(source,requested,kind='psd',layer=parseSvgLayer(source,kind)) {
+  const style=mergeSvgStyle(requested);
+  const {xml,curves,points}=layer;
+  if(style.color===null && style.lineWidth===null && style.lineStyle===null) return source;
   const pointScale=kind==='octave'?octavePointScale(xml,curves,style.lineWidth):1;
   // PSD retains its conservative fallback; octave also supports plots
   // composed entirely of filled data points.
@@ -671,6 +670,36 @@ export function restyleSvgMarkup(source,requested,kind='psd') {
   return new XMLSerializer().serializeToString(xml);
 }
 
+
+// The visible image and its hit mask share the same transforms, clipping,
+// dash pattern and scaled octave symbols. Never insert source SVG into the DOM.
+export function renderSvgLayer(source,style,kind) {
+  const layer=parseSvgLayer(source,kind);
+  const {xml,curves,points}=layer;
+  const originalColor=svgLegendOriginalColor(xml,kind);
+  const markup=restyleSvgMarkup(source,style,kind,layer);
+  const data=new Set([...curves,...points]);
+  let changed=false;
+  for(const node of xml.querySelectorAll('path,line,polyline,polygon,rect,circle,ellipse,use,text,image,foreignObject')) {
+    if(data.has(node)||node.closest('defs,clipPath,mask,pattern,marker,symbol')) continue;
+    node.style.setProperty('display','none','important');
+    changed=true;
+  }
+  // Only the stroke is selectable on a line. Open paths may have an implicit
+  // fill, which would otherwise make the whole area under the curve clickable.
+  const fills=paintRules(xml,'fill');
+  for(const node of curves) {
+    if(resolvedPaint(node,fills,'fill')==='none') continue;
+    node.style.setProperty('fill','none','important');
+    changed=true;
+  }
+  if(xml.documentElement.style.background||xml.querySelector('style')) {
+    xml.documentElement.style.setProperty('background','transparent','important');
+    changed=true;
+  }
+  const mask=changed?new XMLSerializer().serializeToString(xml):markup;
+  return {markup,mask,originalColor};
+}
 
 // XLSX is the sole source of outline colors. An explicitly absent
 // equipment/sensor border uses its exact fill RGB; an unresolved border

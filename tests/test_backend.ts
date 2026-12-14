@@ -1,13 +1,14 @@
 import {payloadBytes} from '../src/shared/http-wire.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,mkdirSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parsePackage} from '../src/core/xlsx_spatial.ts';
 import {selectCsv,csvRank,nameMatches} from '../src/core/cad_svg_catalog.ts';
 import {CadState,manifest} from '../src/core/cad_service.ts';
 import {sceneResponse,Conflict} from '../src/core/scene_store.ts';
+import {prepare,DATE} from './notes_fixture.ts';
 import {createApplication} from '../src/hosts/node.ts';
 import {createNodeFilePort} from '../src/adapters/node-fs.ts';
 import {createNodeXmlPort} from '../src/adapters/node-xml.ts';
@@ -52,5 +53,69 @@ test('embedded static resources are authoritative, with no disk fallback even wh
   const disk=createCoreApplication(root,port,xml,{script:''});
   assert.equal(disk.state.getManifest().reference_svgs.psd.available,true);
   assert.equal(Buffer.from(payloadBytes(disk.handle({method:'GET',url:'/viewer/index.html',headers:{host:'127.0.0.1:8888'},body:[]}).body)).toString(),'disk sentinel');
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('scene files and API use the same complete overlays and reject extra or missing fields',()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-scene-'));
+ try{
+  prepare(root);
+  const state=new CadState(root,fs,xml);state.refresh(true);
+  const file=join(root,'drawing.json');
+  const key=JSON.stringify({folder:'Z_MACHINE',match:'Z_MACHINE',timestamp:DATE,axis:'X'});
+  const overlay={key,label:'机台',color:null,line:{lineWidth:null,lineStyle:null},marker:[]};
+  const legacy={key,label:'旧场景',style:{color:null,lineWidth:null,lineStyle:null}};
+  const view={space:'picture-bounds-normalized-v1',target:[0,0,0],offset:[0,0,2],quaternion:[0,0,0,1],up:[0,1,0],zoom:1};
+  const scene={name:'新场景',view,overlays:[overlay]};
+  const {revision}=sceneResponse(state);
+  const save=(...overlays:unknown[])=>sceneResponse(state,{revision,scene:{...scene,overlays}});
+  for(const invalid of [legacy,{...overlay,style:legacy.style},{...overlay,label:undefined},
+   {...overlay,color:'red'},{...overlay,line:{lineWidth:9,lineStyle:'none'}},{...overlay,marker:null},
+   {...overlay,key:JSON.stringify({folder:'Z_MACHINE',timestamp:DATE,axis:'X'})},
+   {...overlay,key:JSON.stringify({...JSON.parse(key),sheet:'FAB'})}])
+   assert.throws(()=>save(invalid));
+  for(const marker of [{type:'other',x:1,y:2},{type:'psd',x:Infinity,y:1},{type:'psd',x:'12',y:2},
+   {type:'octave',x:1,y:NaN},{type:'octave',x:1,y:2,color:'#fff'}])
+   assert.throws(()=>save({...overlay,marker:[marker]}));
+  const reordered=JSON.stringify({axis:'X',timestamp:DATE,folder:'Z_MACHINE',match:'Z_MACHINE'});
+  assert.throws(()=>save(overlay,{...overlay,key:reordered}),/duplicate key/);
+  assert.throws(()=>sceneResponse(state,{revision,scene:{...scene,version:1}}));
+  assert.throws(()=>sceneResponse(state,{revision,scene,extra:true}));
+  assert.equal(existsSync(file),false);
+
+  const saved=save(overlay);
+  const doc=JSON.parse(readFileSync(file,'utf8')),stored=doc.scenes[0];
+  assert.deepEqual(doc,{scenes:saved.scenes});
+  assert.deepEqual(stored.overlays,[overlay]);
+  assert.deepEqual(sceneResponse(state),saved);
+  assert.deepEqual(Object.keys(saved.pairs),[key]);
+  assert.match(saved.pairs[key].psd,/^\/viewer\/assets\/Z_MACHINE\/.*_PSD\.svg$/);
+
+  for(const invalid of [{...stored,updated_at:undefined},{...stored,updated_at:''},{...stored,extra:1},
+   {...stored,view:{...view,extra:1}},{...stored,overlays:[legacy]},{...stored,overlays:[{...overlay,marker:undefined}]}]){
+   const raw=JSON.stringify({scenes:[stored,invalid]});
+   writeFileSync(file,raw);
+   assert.throws(()=>sceneResponse(state));
+   assert.throws(()=>sceneResponse(state,{revision:saved.revision,scene}),e=>!(e instanceof Conflict));
+   assert.equal(readFileSync(file,'utf8'),raw);
+  }
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+test('invalid scene documents fail both HTTP reads and writes without replacing the original',()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-invalid-scene-'));
+ try{
+  prepare(root);
+  const app=createCoreApplication(root,fs,xml,{script:''}),file=join(root,'drawing.json');
+  const view={space:'picture-bounds-normalized-v1',target:[0,0,0],offset:[0,0,2],quaternion:[0,0,0,1],up:[0,1,0],zoom:1};
+  const payload={revision:sceneResponse(app.state).revision,scene:{name:'对比',view,overlays:[]}};
+  const request=(method:string)=>app.handle({method,url:'/viewer/scenes.json',
+   headers:{host:'127.0.0.1:8888','content-type':'application/json'},body:Buffer.from(JSON.stringify(payload))});
+  for(const raw of ['','{','[]','{}','{"version":1,"scenes":[]}']){
+   writeFileSync(file,raw);
+   assert.equal(request('GET').status,400);
+   assert.equal(request('POST').status,400);
+   assert.equal(readFileSync(file,'utf8'),raw);
+  }
  }finally{rmSync(root,{recursive:true,force:true});}
 });

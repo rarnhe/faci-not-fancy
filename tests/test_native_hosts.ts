@@ -116,10 +116,19 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    const downloads=await (await get('/viewer/csv-files?key='+encodeURIComponent(key))).json();assert.equal(downloads.files.length,1);assert.equal(await (await get(downloads.files[0].url)).text(),'x,y\n1,2\n');
    const scenes=await (await get('/viewer/scenes.json')).json();
    assert.equal(existsSync(join(assets,'drawing.json')),false);
-   const scene={name:'原生宿主场景',view:{space:'picture-bounds-normalized-v1',target:[0,0,0],offset:[0,0,2],quaternion:[0,0,0,1],up:[0,1,0],zoom:1},overlays:[{key,label:'测点',style:{color:null,lineWidth:null,lineStyle:null}}]};
+   const scene={name:'原生宿主场景',view:{space:'picture-bounds-normalized-v1',target:[0,0,0],offset:[0,0,2],quaternion:[0,0,0,1],up:[0,1,0],zoom:1},overlays:[
+    {key,label:'测点',color:'#E41A1C',line:{lineWidth:2,lineStyle:'none'},
+     marker:[{type:'psd',x:12.5,y:3.2e-7},{type:'octave',x:12.5,y:6.25}]}
+   ]};
    const save=await fetch(base+'/viewer/scenes.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:scenes.revision,scene}),signal:AbortSignal.timeout(20000)});
    assert.equal(save.status,200,await save.clone().text());const saved=await save.json();
-   assert.equal(saved.scenes[0].name,scene.name);assert.equal(JSON.parse(readFileSync(join(assets,'drawing.json'),'utf8').replace(/^\uFEFF/,'')).scenes[0].name,scene.name);
+   assert.equal(saved.scenes[0].name,scene.name);
+   const stored=JSON.parse(readFileSync(join(assets,'drawing.json'),'utf8').replace(/^\uFEFF/,'')).scenes[0];
+   assert.equal(stored.name,scene.name);
+   assert.deepEqual(stored.overlays,scene.overlays);
+   const restored=await (await get('/viewer/scenes.json')).json();
+   assert.deepEqual(restored.scenes[0].overlays,stored.overlays);
+   assert.deepEqual(restored.pairs[key],cat.pairs[DATE].X);
    const conflict=await fetch(base+'/viewer/scenes.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:scenes.revision,scene})});assert.equal(conflict.status,409);
    assert.equal((await fetch(base+'/viewer/assets/drawing.xlsx')).status,404);
    const update=second.slice();update[2].note='原生 HTTP 备注';writeFileSync(notePath,serializeNotes(update));
