@@ -83,12 +83,15 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    if(cat){state.refresh();const gen=req.headers['x-cad-generation'];if(gen!==undefined&&gen!==String(state.generation))return json({error:'workbook updated'},409);return json(annotateCatalog(state,catalog(root,state.sheets,Number(cat[1]),Number(cat[2]),fs)));}
    if(p==='/viewer/csv-files'){state.refresh();return json({files:csvFilesForKey(root,state.sheets,queryValue(q,'key'),fs)});}
    if(p==='/viewer/scenes.json'){
+    let payload:unknown;
     if(method==='POST'){
      if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return json({error:'JSON required'},415);
      const origin=req.headers.origin;if(origin&&origin!=='http://'+req.headers.host)return json({error:'cross origin'},403);
      if(req.body.length>2*1024*1024)return json({error:'body too large'},400);
-     const value=JSON.parse(utf8Text(req.body));state.refresh();return json(sceneResponse(state,value));
-    }state.refresh();return json(sceneResponse(state));
+     payload=JSON.parse(utf8Text(req.body));
+    }
+    state.refresh();
+    return json(sceneResponse(state,payload));
    }
    if(p.indexOf('/viewer/assets/')===0){
     const parts=p.slice('/viewer/assets/'.length).split('/').map(decodeURIComponent);
@@ -115,7 +118,11 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
     return response(200,svg?'image/svg+xml':'text/csv; charset=utf-8',fs.readBytes(f,128*1024*1024),svg?svgHeaders:{});
    }
    return json({error:'not found'},404);
-  }catch(e){return json({error:String(e)},(e instanceof Conflict||(e as {name?:string})?.name==='Conflict')?409:req.method==='POST'?400:404);}
+  }catch(e){
+   const conflict=e instanceof Conflict||(e as {name?:string})?.name==='Conflict';
+   const badRequest=req.method==='POST'||req.url.split('?')[0]==='/viewer/scenes.json';
+   return json({error:String(e)},conflict?409:badRequest?400:404);
+  }
  };
  return {state,handle};
 }

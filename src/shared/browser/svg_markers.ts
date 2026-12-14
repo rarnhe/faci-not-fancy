@@ -1,9 +1,9 @@
 import {dataToSvgPoint,svgPointFromClient,svgPointToData,type SvgCalibration} from '../svg_calibration.ts';
-import type {ChartType,SceneMarker} from '../types.ts';
+import type {ChartType,SceneMarker,SceneOverlay} from '../types.ts';
 
 type Point={x:number;y:number};
 type Layer={element:HTMLImageElement;hitImage:HTMLImageElement;color:string};
-type Series=Record<ChartType,Layer>&{marker:SceneMarker[]};
+type Series=Record<ChartType,Layer>&{overlay:SceneOverlay};
 const svg=<K extends keyof SVGElementTagNameMap>(tag:K)=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 
 function formatCalibrationValue(value:number) {
@@ -101,9 +101,9 @@ export function installMarkerOverlay(type:ChartType,cal:SvgCalibration,image:HTM
     label.place(point,marker,cal.axes.x.unit);
     label.anchor.addEventListener('click',event=>{
       event.stopPropagation();
-      const index=entry.marker.indexOf(marker);
+      const index=entry.overlay.marker.indexOf(marker);
       if(index<0)return;
-      entry.marker.splice(index,1);
+      entry.overlay.marker.splice(index,1);
       label.anchor.remove();
       onChange();
     });
@@ -118,7 +118,7 @@ export function installMarkerOverlay(type:ChartType,cal:SvgCalibration,image:HTM
     } else if(group) {
       group.style.color=entry[type].color;
     } else {
-      for(const marker of entry.marker)if(marker.type===type)addMarker(key,entry,marker);
+      for(const marker of entry.overlay.marker)if(marker.type===type)addMarker(key,entry,marker);
     }
   }
 
@@ -152,7 +152,7 @@ export function installMarkerOverlay(type:ChartType,cal:SvgCalibration,image:HTM
     if(!hit)return;
     hideHover();
     const marker={type,...hit.data};
-    hit.entry.marker.push(marker);
+    hit.entry.overlay.marker.push(marker);
     addMarker(hit.key,hit.entry,marker);
     onChange();
   });

@@ -146,14 +146,8 @@ export function svgLegendName(catalog,axis,date) {
 }
 
 /** Stable test-data identity; match is present for both rectangle and textbox searches. */
-export function svgSelectionKey(catalog,date,axis) {
-  const key={
-    folder:String(catalog.folder||'').trim(),
-    match:String(catalog.search_identifier||catalog.identifier||catalog.folder||'').trim(),
-    timestamp:String(date||''),
-    axis:String(axis||'').toUpperCase(),
-  };
-  return JSON.stringify(key);
+export function svgSelectionKey(catalog,timestamp,axis) {
+  return JSON.stringify({folder:catalog.folder,match:catalog.search_identifier,timestamp,axis});
 }
 
 /** Fit both complete SVG images at a common pixel width; never overflow. */

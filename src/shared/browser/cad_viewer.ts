@@ -73,8 +73,7 @@ const legendMenu = document.getElementById('legend-context-menu');
 const overlaySelections = new Map();
 const overlayLoads = new Set();
 let colorCursor=0;
-let sceneStoreRevision=null;
-let sceneStoreScenes=[];
+let sceneStore={revision:null,scenes:[],pairs:{}};
 let activeSceneId=null;
 let sceneSaveBusy=false;
 let restoringSavedScene=false;
@@ -620,7 +619,7 @@ function showAxisSubmenu(layer,button,date,catalog) {
       try {
         if(overlaySelections.has(key)) removeReferenceOverlay(key);
         else {
-          const pending=switchReferencePair(pair,key,svgLegendName(catalog,axis,date),catalog.csv_files?.[date]?.[axis]??[]);
+          const pending=switchReferencePair(pair,key,svgLegendName(catalog,axis,date));
           refreshAxisChecks();
           await pending;
         }
@@ -963,6 +962,10 @@ function releaseColoredPair(pair) {
   }
 }
 
+function overlayStyle({color,line}) {
+  return {color,...line};
+}
+
 async function makeColoredPair(sourcePair,style) {
   const [psdMarkup,octaveMarkup]=await Promise.all([
     originalSvg(sourcePair.psd),originalSvg(sourcePair.octave),
@@ -992,31 +995,30 @@ async function makeColoredPair(sourcePair,style) {
   }
 }
 
-function mountReferencePair(key,label,pair,style,previews,csvFiles,marker=[]) {
-  const entry={...previews,sourcePair:pair,style,saving:false,csvFiles,downloading:false,
-    marker:marker.map(point=>({...point}))};
+function mountReferencePair(overlay,pair,previews) {
+  const {key}=overlay;
+  const entry={...previews,sourcePair:pair,overlay,saving:false,downloading:false};
   overlaySelections.set(key,entry);
   for(const type of ['psd','octave']) {
     entry[type].element.dataset.overlayKey=key;
     document.getElementById(type+'-overlays').append(entry[type].element);
     referenceImages.get(type)?.markers?.sync(key);
   }
-  appendReferenceHistory(key,label,entry);
+  appendReferenceHistory(entry);
 }
 
-async function switchReferencePair(pair,key,label,csvFiles=[]) {
+async function switchReferencePair(pair,key,label) {
   // Internally dedupe by actual date as well as named shape and axis.
   if(!canAddOverlay(overlaySelections,overlayLoads,key)) return false;
   overlayLoads.add(key);
   try {
-    const color=nextLegendColor(colorCursor++);
-    const style=mergeSvgStyle({color,lineStyle:'none',lineWidth:2});
-    const previews=await makeColoredPair(pair,style);
+    const overlay={key,label,color:nextLegendColor(colorCursor++),line:{lineWidth:2,lineStyle:'none'},marker:[]};
+    const previews=await makeColoredPair(pair,overlayStyle(overlay));
     if(overlaySelections.has(key)) {
       releaseColoredPair(previews);
       return false;
     }
-    mountReferencePair(key,label,pair,style,previews,csvFiles);
+    mountReferencePair(overlay,pair,previews);
     markSceneSelectionChanged();
     fitSvgHeightToPane();
     return true;
@@ -1050,12 +1052,12 @@ async function referenceImage(key,info) {
   }
 }
 
-function appendReferenceHistory(key,label,entry) {
+function appendReferenceHistory(entry) {
+  const {key,label}=entry.overlay;
   svgHistory.style.display='block';
   const line=document.createElement('span');
   line.className='reference-log-line';
   line.dataset.legend=key;
-  entry.label=label;
   line.textContent=label;
   line.style.color=entry.color;
   line.addEventListener('contextmenu',event=>{
@@ -1088,8 +1090,9 @@ function removeReferenceOverlay(key) {
 async function changeLegendStyle(key,patch) {
   const entry=overlaySelections.get(key);
   if(!entry || entry.saving) return;
-  const style=mergeSvgStyle(entry.style,patch);
-  if(Object.keys(style).every(name=>style[name]===entry.style[name])) return;
+  const current=overlayStyle(entry.overlay);
+  const style=mergeSvgStyle(current,patch);
+  if(Object.keys(style).every(name=>style[name]===current[name])) return;
   entry.saving=true;
   try {
     const next=await makeColoredPair(entry.sourcePair,style);
@@ -1102,7 +1105,9 @@ async function changeLegendStyle(key,patch) {
       next[type].element.dataset.overlayKey=key;
       entry[type].element.replaceWith(next[type].element);
     }
-    Object.assign(entry,next,{style});
+    Object.assign(entry,next);
+    const {color,...line}=style;
+    Object.assign(entry.overlay,{color,line});
     entry.legend.style.color=entry.color;
     for(const type of ['psd','octave'])referenceImages.get(type)?.markers?.sync(key);
     markSceneSelectionChanged();
@@ -1123,9 +1128,7 @@ async function downloadLegendCsv(entry) {
   entry.downloading=true;
   const failures=[];
   try {
-    const key=[...overlaySelections.entries()].find(([,v])=>v===entry)?.[0];
-    if(!key) return;
-    const result=await fetch('./csv-files?key='+encodeURIComponent(key),{cache:'no-store'});
+    const result=await fetch('./csv-files?key='+encodeURIComponent(entry.overlay.key),{cache:'no-store'});
     if(!result.ok) throw new Error('HTTP '+result.status);
     const {files}=await result.json();
     if(!files.length) {window.alert('未提供符合当前测点、时间和方向的测试文件');return;}
@@ -1166,7 +1169,7 @@ function renameLegend(key) {
   input.className='legend-rename-input';
   input.setAttribute('aria-label','重命名图例');
   input.maxLength=4096;
-  input.value=entry.label;
+  input.value=entry.overlay.label;
   Object.assign(input.style,{font:'inherit',color:'inherit',background:'transparent',
     width:'100%',minWidth:'0',boxSizing:'border-box',border:'1px solid currentColor',padding:'0'});
   let finished=false;
@@ -1174,11 +1177,11 @@ function renameLegend(key) {
     if(finished) return;
     finished=true;
     const value=input.value.trim();
-    if(commit && value && !/[\u0000-\u001f]/.test(value) && value!==entry.label) {
-      entry.label=value;
+    if(commit && value && !/[\u0000-\u001f]/.test(value) && value!==entry.overlay.label) {
+      entry.overlay.label=value;
       markSceneSelectionChanged();
     }
-    line.textContent=entry.label;
+    line.textContent=entry.overlay.label;
     clampFloatingLog();
   }
   input.addEventListener('pointerdown',event=>event.stopPropagation());
@@ -1216,11 +1219,12 @@ function showLegendMenu(key,x,y) {
     button.textContent=label+' ›';
     button.addEventListener('click',()=>{
       secondary.replaceChildren();
+      const selected=overlayStyle(entry.overlay)[property];
       for(const choice of choices) {
         const item=document.createElement('button');
         item.type='button';
         item.setAttribute('role','menuitemradio');
-        item.setAttribute('aria-checked',String(entry.style[property]===choice.value));
+        item.setAttribute('aria-checked',String(selected===choice.value));
         item.textContent=choice.label;
         if(property==='color' && choice.value!==null) item.style.color=choice.value;
         item.addEventListener('click',()=>{void changeLegendStyle(key,{[property]:choice.value});});
@@ -1334,25 +1338,12 @@ const sceneNameInput=document.getElementById('scene-name-input');
 const sceneSaveError=document.getElementById('scene-save-error');
 const sceneSaveConfirm=document.getElementById('scene-save-confirm');
 
-function sceneAssetUrl(path) {
-  if(typeof path!=='string' || !path || path.includes('\\') || path.includes('\0'))
-    throw new Error('场景资源路径无效');
-  const parts=path.split('/');
-  if(parts.some(part=>!part || part==='.' || part==='..'))
-    throw new Error('场景资源路径无效');
-  return './assets/'+parts.map(encodeURIComponent).join('/');
-}
-
 async function refreshSceneStore() {
   const response=await fetch('./scenes.json',{cache:'no-store'});
-  if(!response.ok) throw new Error('场景文件 HTTP '+response.status);
   const data=await response.json();
-  if(!Array.isArray(data.scenes) || typeof data.revision!=='string')
-    throw new Error('场景文件结构无效');
-  sceneStoreRevision=data.revision;
-  sceneStoreScenes=data.scenes;
+  if(!response.ok)throw new Error(response.status===400?'请检查 XLSX 同名场景文件的格式。':data.error);
+  sceneStore=data;
   renderSceneTree();
-  return data;
 }
 
 function markSceneSelectionChanged() {
@@ -1365,14 +1356,14 @@ function markSceneSelectionChanged() {
 
 function renderSceneTree() {
   sceneTreeList.replaceChildren();
-  if(!sceneStoreScenes.length) {
+  if(!sceneStore.scenes.length) {
     const empty=document.createElement('div');
     empty.className='scene-tree-empty';
     empty.textContent='暂无已保存场景';
     sceneTreeList.append(empty);
     return;
   }
-  for(const scene of sceneStoreScenes) {
+  for(const scene of sceneStore.scenes) {
     const button=document.createElement('button');
     button.type='button';
     button.className='scene-tree-item';
@@ -1418,6 +1409,7 @@ installSceneTreeDrag();
 
 async function openSceneTree() {
   sceneTreeWindow.hidden=false;
+  sceneTreeList.replaceChildren();
   sceneTreeStatus.textContent='';
   try {
     await refreshSceneStore();
@@ -1465,7 +1457,7 @@ function restoreSceneView(view) {
   );
   const offset=new THREE.Vector3(...view.offset).multiplyScalar(scale);
   const position=target.clone().add(offset);
-  userCadZoom=Math.max(MIN_USER_ZOOM,Math.min(MAX_USER_ZOOM,Number(view.zoom)||1));
+  userCadZoom=Math.max(MIN_USER_ZOOM,Math.min(MAX_USER_ZOOM,view.zoom));
   syncing=true;
   try {
     for(const layer of layers) {
@@ -1484,53 +1476,35 @@ function restoreSceneView(view) {
 }
 
 function captureSceneOverlays() {
-  return [...overlaySelections.entries()].map(([key,entry])=>{
+  return [...overlaySelections.values()].map(entry=>{
     if(entry.saving) throw new Error('请等待 SVG 样式调整完成后再保存场景');
-    return {
-      key,
-      label:entry.label,
-      color:entry.style.color,
-      line:{lineWidth:entry.style.lineWidth,lineStyle:entry.style.lineStyle},
-      marker:entry.marker.map(point=>({...point})),
-    };
+    return entry.overlay;
   });
-}
-
-async function prepareSceneOverlays(scene) {
-  const prepared=[];
-  try {
-    for(const saved of scene.overlays||[]) {
-      if(!saved.label||!saved.files?.psd||!saved.files?.octave)
-        throw new Error('无法根据当前 XLSX 和 assets 重新检索场景对应的图例及 SVG 文件');
-      const pair={
-        psd:sceneAssetUrl(saved.files.psd),
-        octave:sceneAssetUrl(saved.files.octave),
-      };
-      const style=mergeSvgStyle({color:saved.color,...saved.line});
-      const previews=await makeColoredPair(pair,style);
-      const csvFiles=(saved.downloadFiles||[]).map(file=>({
-        name:file.name,url:file.url,
-      }));
-      prepared.push({saved,pair,style,previews,csvFiles});
-    }
-    return prepared;
-  } catch(error) {
-    for(const item of prepared) releaseColoredPair(item.previews);
-    throw error;
-  }
 }
 
 async function restoreSceneOverlays(scene) {
   // Fetch and color every saved pair before replacing the current scene.
   // A missing file or malformed SVG therefore leaves the current view intact.
-  const prepared=await prepareSceneOverlays(scene);
+  const prepared=[];
+  const {pairs}=sceneStore;
+  try {
+    for(const saved of scene.overlays) {
+      const pair=pairs[saved.key];
+      if(!pair)throw new Error('找不到图例对应的 SVG 文件：'+saved.label);
+      const previews=await makeColoredPair(pair,overlayStyle(saved));
+      // Edits must not change the saved scene before the next explicit save.
+      prepared.push({overlay:structuredClone(saved),pair,previews});
+    }
+  } catch(error) {
+    for(const item of prepared) releaseColoredPair(item.previews);
+    throw error;
+  }
   restoringSavedScene=true;
   try {
     for(const key of [...overlaySelections.keys()]) removeReferenceOverlay(key);
     colorCursor=0;
-    for(const item of prepared) {
-      const {saved,pair,style,previews,csvFiles}=item;
-      mountReferencePair(saved.key,saved.label,pair,style,previews,csvFiles,saved.marker);
+    for(const {overlay,pair,previews} of prepared) {
+      mountReferencePair(overlay,pair,previews);
       colorCursor++;
     }
     refreshAxisChecks();
@@ -1541,7 +1515,7 @@ async function restoreSceneOverlays(scene) {
 }
 
 async function activateSavedScene(id) {
-  const scene=sceneStoreScenes.find(item=>item.id===id);
+  const scene=sceneStore.scenes.find(item=>item.id===id);
   if(!scene) return;
   sceneTreeStatus.textContent='';
   sceneListTrigger.disabled=true;
@@ -1591,7 +1565,7 @@ async function persistCurrentScene() {
   sceneSaveBusy=true;
   sceneSaveConfirm.disabled=true;
   try {
-    if(!sceneStoreRevision) await refreshSceneStore();
+    if(!sceneStore.revision) await refreshSceneStore();
     const scene={
       name,
       view:captureSceneView(),
@@ -1601,20 +1575,19 @@ async function persistCurrentScene() {
       method:'POST',
       headers:{'Content-Type':'application/json'},
       cache:'no-store',
-      body:JSON.stringify({revision:sceneStoreRevision,scene}),
+      body:JSON.stringify({revision:sceneStore.revision,scene}),
     });
-    const result=await response.json().catch(()=>({}));
+    const result=await response.json();
     if(!response.ok) {
       if(response.status===409) await refreshSceneStore();
       throw new Error(result.error||'保存场景失败，HTTP '+response.status);
     }
-    sceneStoreRevision=result.revision;
-    sceneStoreScenes=result.scenes;
-    const saved=sceneStoreScenes.find(item=>
+    sceneStore=result;
+    const saved=sceneStore.scenes.find(item=>
       item.name.trim().toLowerCase()===name.toLowerCase());
-    activeSceneId=saved?.id??null;
-    sceneOperationLabel.textContent=saved?.name??name;
-    sceneOperationLabel.title=saved?.name??name;
+    activeSceneId=saved.id;
+    sceneOperationLabel.textContent=saved.name;
+    sceneOperationLabel.title=saved.name;
     renderSceneTree();
     sceneSaveBackdrop.hidden=true;
     sceneSaveError.textContent='';

@@ -127,7 +127,8 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    assert.equal(stored.name,scene.name);
    assert.deepEqual(stored.overlays,scene.overlays);
    const restored=await (await get('/viewer/scenes.json')).json();
-   assert.deepEqual(restored.scenes[0].overlays[0].marker,scene.overlays[0].marker);
+   assert.deepEqual(restored.scenes[0].overlays,stored.overlays);
+   assert.deepEqual(restored.pairs[key],cat.pairs[DATE].X);
    const conflict=await fetch(base+'/viewer/scenes.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:scenes.revision,scene})});assert.equal(conflict.status,409);
    assert.equal((await fetch(base+'/viewer/assets/drawing.xlsx')).status,404);
    const update=second.slice();update[2].note='原生 HTTP 备注';writeFileSync(notePath,serializeNotes(update));
