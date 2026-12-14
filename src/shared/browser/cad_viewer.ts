@@ -3,7 +3,8 @@
 // Linked Fab/Subfab Excel CAD viewer. Each picture starts at (0,0) in local XY.
 import * as THREE from 'three';
 import {startPageLifecycle} from './page_lifecycle.ts';
-import {parseSvgCalibration,svgPointFromClient,svgPointToData} from '../svg_calibration.ts';
+import {parseSvgCalibration} from '../svg_calibration.ts';
+import {installMarkerOverlay} from './svg_markers.ts';
 import {loadGifTexture,updateGifTextures} from './gif_texture.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { rectangleHeight, rectangleSpecs, ellipseElevation, worldRectFromEmu, ellipseRadii } from '../cad_geometry.ts';
@@ -11,7 +12,7 @@ import {
   INITIAL_REFERENCE_SPLIT, selectOnButton, selectionParts, shapeAncestors, shapeLabel,
   pictureLayerScales, fitSvgPane, clampMainDivider, clampReferenceSplit,
   requiredSvgRatio, canAddOverlay, fitLegendSubmenu, nextLegendColor, nextPageZoom,
-  restyleSvgMarkup, mergeSvgStyle, svgLegendOriginalColor, SVG_COLOR_CHOICES, SVG_LINE_WIDTHS, SVG_LINE_TYPES, svgLegendName, svgSelectionKey, formatSvgTimestamp,
+  renderSvgLayer, mergeSvgStyle, SVG_COLOR_CHOICES, SVG_LINE_WIDTHS, SVG_LINE_TYPES, svgLegendName, svgSelectionKey, formatSvgTimestamp,
   cadOutlineSpec, cadOutlineSegments,
   rectangleHasAltText, planarOutlineVertices,
   CUBOID_FACE_OPACITY, CUBOID_SELECTED_OPACITY,
@@ -907,6 +908,7 @@ function fitSvgHeightToPane() {
     if(base) {
       base.element.style.width=width+'px';
       base.element.style.height=(width*base.ratio)+'px';
+      base.markers?.resize(width,width*base.ratio);
     }
     for(const entry of overlaySelections.values()) {
       const layer=entry[key];
@@ -915,8 +917,6 @@ function fitSvgHeightToPane() {
     }
   }
   displayedSvgWidth=widest;
-  refreshCalibrationMarkers('psd');
-  refreshCalibrationMarkers('octave');
 }
 
 function applyReferenceImage(key,url,width,height) {
@@ -925,133 +925,14 @@ function applyReferenceImage(key,url,width,height) {
   image.src=url;
   image.style.display='block';
   placeholder.hidden=true;
-  referenceImages.set(key,{element:image,ratio:height/width,url,calibration:null,canvas:null,context:null});
-}
-
-function calibrationLabelPosition(element,overlays,svgX,svgY,calibration) {
-  const image=referenceImages.get(element.dataset.chartKey)?.element;
-  if(!image) return;
-  const imageRect=image.getBoundingClientRect(),overlayRect=overlays.getBoundingClientRect();
-  const vb=calibration.svg.viewBox;
-  const clientX=imageRect.left+(svgX-vb[0])/vb[2]*imageRect.width;
-  const clientY=imageRect.top +(svgY-vb[1])/vb[3]*imageRect.height;
-  element.style.left=((clientX-overlayRect.left)*overlays.clientWidth/(overlayRect.width||1))+'px';
-  element.style.top=((clientY-overlayRect.top)*overlays.clientHeight/(overlayRect.height||1))+'px';
-}
-
-function refreshCalibrationMarkers(key) {
-  const base=referenceImages.get(key),overlays=document.getElementById(key+'-overlays');
-  if(!base?.calibration||!overlays) return;
-  for(const marker of overlays.querySelectorAll('.calibration-marker')) {
-    calibrationLabelPosition(marker,overlays,Number(marker.dataset.svgX),Number(marker.dataset.svgY),base.calibration);
-  }
-}
-
-function calibrationColor(base,svgPoint,key) {
-  const canvas=base.canvas,ctx=base.context,cal=base.calibration;
-  if(!canvas||!ctx||!cal) return null;
-  // Composite the base SVG with the currently displayed, recolored measurement
-  // overlays. The topmost curve color is what the user sees at this point.
-  const baseRect=base.element.getBoundingClientRect();
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  ctx.drawImage(base.element,0,0,canvas.width,canvas.height);
-  const overlayPane=document.getElementById(key+'-overlays');
-  for(const image of overlayPane?.querySelectorAll('.reference-overlay-image')||[]) {
-    if(!image.complete||!image.naturalWidth) continue;
-    const r=image.getBoundingClientRect();
-    const x=(r.left-baseRect.left)/baseRect.width*canvas.width;
-    const y=(r.top-baseRect.top)/baseRect.height*canvas.height;
-    const w=r.width/baseRect.width*canvas.width;
-    const h=r.height/baseRect.height*canvas.height;
-    if(w>0&&h>0) ctx.drawImage(image,x,y,w,h);
-  }
-  const vb=cal.svg.viewBox;
-  const x=Math.max(0,Math.min(canvas.width-1,Math.floor((svgPoint.x-vb[0])/vb[2]*canvas.width)));
-  const y=Math.max(0,Math.min(canvas.height-1,Math.floor((svgPoint.y-vb[1])/vb[3]*canvas.height)));
-  let best=null,bestScore=-Infinity;
-  for(let radius=0;radius<=5;radius++) {
-    for(let dy=-radius;dy<=radius;dy++) for(let dx=-radius;dx<=radius;dx++) {
-      if(Math.max(Math.abs(dx),Math.abs(dy))!==radius) continue;
-      const px=x+dx,py=y+dy;
-      if(px<0||py<0||px>=canvas.width||py>=canvas.height) continue;
-      const rgba=ctx.getImageData(px,py,1,1).data;
-      if(rgba[3]<16) continue;
-      const max=Math.max(rgba[0],rgba[1],rgba[2]),min=Math.min(rgba[0],rgba[1],rgba[2]);
-      const luminance=(rgba[0]*299+rgba[1]*587+rgba[2]*114)/1000;
-      const chroma=max-min;
-      if(luminance>252&&chroma<8) continue;
-      const score=chroma*2+(255-luminance)*0.15-radius*3;
-      if(score>bestScore) {bestScore=score;best=[rgba[0],rgba[1],rgba[2]];}
-    }
-    if(best&&radius>=1) break;
-  }
-  return best?'rgb('+best.join(',')+')':null;
-}
-
-function formatCalibrationValue(value) {
-  if(!Number.isFinite(value)) return String(value);
-  const abs=Math.abs(value);
-  if(abs!==0&&(abs>=1e5||abs<1e-3)) return value.toExponential(3).replace(/\.0+e/,'e');
-  return Number(value.toPrecision(5)).toString();
-}
-
-function installCalibrationPicking(key,calibration) {
-  const base=referenceImages.get(key),frame=document.getElementById(key+'-frame');
-  const image=base?.element,overlays=document.getElementById(key+'-overlays');
-  if(!base||!image||!overlays) return;
-  base.calibration=calibration;
-  const canvas=document.createElement('canvas');
-  canvas.width=image.naturalWidth;canvas.height=image.naturalHeight;
-  const context=canvas.getContext('2d',{willReadFrequently:true});
-  if(!context) return;
-  try {context.drawImage(image,0,0);base.canvas=canvas;base.context=context;}
-  catch(error) {console.warn('SVG calibration color sampling unavailable:',error);return;}
-  const hover=document.createElement('div');
-  hover.className='calibration-hover';hover.hidden=true;hover.dataset.chartKey=key;
-  overlays.append(hover);
-  const readPoint=event=>{
-    const rect=image.getBoundingClientRect();
-    const point=svgPointFromClient(calibration,rect,event.clientX,event.clientY);
-    if(!point) return null;
-    const data=svgPointToData(calibration,point.x,point.y);
-    return data?{point,data,color:calibrationColor(base,point,key)}:null;
-  };
-  const place=(element,event)=>{
-    const r=overlays.getBoundingClientRect();
-    element.style.left=((event.clientX-r.left)*overlays.clientWidth/(r.width||1))+'px';
-    element.style.top=((event.clientY-r.top)*overlays.clientHeight/(r.height||1))+'px';
-  };
-  frame.addEventListener('pointermove',event=>{
-    const hit=readPoint(event);
-    if(!hit||!hit.color) {hover.hidden=true;return;}
-    hover.hidden=false;hover.style.color=hit.color;
-    hover.textContent=formatCalibrationValue(hit.data.y)+'@'+formatCalibrationValue(hit.data.x)+calibration.axes.x.unit;
-    place(hover,event);
-  });
-  frame.addEventListener('pointerleave',()=>{hover.hidden=true;});
-  frame.addEventListener('click',event=>{
-    if(event.button!==0) return;
-    const hit=readPoint(event);
-    if(!hit||!hit.color) return;
-    const marker=document.createElement('div');
-    marker.className='calibration-marker';marker.dataset.chartKey=key;
-    marker.dataset.svgX=String(hit.point.x);marker.dataset.svgY=String(hit.point.y);
-    marker.style.color=hit.color;
-    marker.textContent=formatCalibrationValue(hit.data.y)+'@'+formatCalibrationValue(hit.data.x)+calibration.axes.x.unit;
-    marker.addEventListener('click',event=>{
-      event.stopPropagation();
-      marker.remove();
-    });
-    overlays.append(marker);
-    calibrationLabelPosition(marker,overlays,hit.point.x,hit.point.y,calibration);
-  });
+  referenceImages.set(key,{element:image,ratio:height/width,url,markers:null});
 }
 
 function prefetchSvg(url) {
   return new Promise((resolve,reject)=>{
     const probe=new Image();
     probe.onload=()=>resolve({
-      url,width:Math.max(1,probe.naturalWidth),height:Math.max(1,probe.naturalHeight),
+      url,element:probe,width:Math.max(1,probe.naturalWidth),height:Math.max(1,probe.naturalHeight),
     });
     probe.onerror=()=>reject(new Error('SVG image failed: '+url));
     probe.src=url;
@@ -1078,6 +959,7 @@ function originalSvg(url) {
 function releaseColoredPair(pair) {
   for(const key of ['psd','octave']) {
     if(pair?.[key]?.blobUrl) URL.revokeObjectURL(pair[key].blobUrl);
+    if(pair?.[key]?.maskUrl) URL.revokeObjectURL(pair[key].maskUrl);
   }
 }
 
@@ -1087,23 +969,22 @@ async function makeColoredPair(sourcePair,style) {
   ]);
   const result={};
   try {
-    const originalColors={};
-    for(const [key,markup] of [['psd',psdMarkup],['octave',octaveMarkup]]) {
-      const sourceXml=new DOMParser().parseFromString(markup,'image/svg+xml');
-      originalColors[key]=svgLegendOriginalColor(sourceXml,key);
-      const colorized=restyleSvgMarkup(markup,style,key);
-      const blobUrl=URL.createObjectURL(new Blob([colorized],{
-        type:'image/svg+xml;charset=utf-8',
-      }));
-      result[key]={blobUrl};
-    }
-    const [psd,octave]=await Promise.all([
-      prefetchSvg(result.psd.blobUrl),prefetchSvg(result.octave.blobUrl),
-    ]);
-    Object.assign(result.psd,psd);
-    Object.assign(result.octave,octave);
-    result.originalColor=originalColors.psd && originalColors.psd===originalColors.octave
-      ? originalColors.psd : null;
+    const toUrl=markup=>URL.createObjectURL(new Blob([markup],{type:'image/svg+xml;charset=utf-8'}));
+    await Promise.all([['psd',psdMarkup],['octave',octaveMarkup]].map(async ([type,source])=>{
+      const {markup,mask,originalColor}=renderSvgLayer(source,style,type);
+      const layer=result[type]={blobUrl:toUrl(markup),color:style.color??originalColor??'#111'};
+      // Plain, transparent curve SVGs reuse the decoded display image.
+      layer.maskUrl=mask===markup?null:toUrl(mask);
+      const [image,hit]=await Promise.all([
+        prefetchSvg(layer.blobUrl),layer.maskUrl?prefetchSvg(layer.maskUrl):null,
+      ]);
+      layer.element=image.element;
+      layer.element.alt='';
+      layer.element.className='reference-overlay-image';
+      layer.hitImage=hit?.element??layer.element;
+      layer.ratio=image.height/image.width;
+    }));
+    result.color=result.psd.color===result.octave.color?result.psd.color:'#111';
     return result;
   } catch(error) {
     releaseColoredPair(result);
@@ -1111,36 +992,32 @@ async function makeColoredPair(sourcePair,style) {
   }
 }
 
-async function switchReferencePair(pair,key,label,csvFiles=[],requestedStyle=null) {
+function mountReferencePair(key,label,pair,style,previews,csvFiles,marker=[]) {
+  const entry={...previews,sourcePair:pair,style,saving:false,csvFiles,downloading:false,
+    marker:marker.map(point=>({...point}))};
+  overlaySelections.set(key,entry);
+  for(const type of ['psd','octave']) {
+    entry[type].element.dataset.overlayKey=key;
+    document.getElementById(type+'-overlays').append(entry[type].element);
+    referenceImages.get(type)?.markers?.sync(key);
+  }
+  appendReferenceHistory(key,label,entry);
+}
+
+async function switchReferencePair(pair,key,label,csvFiles=[]) {
   // Internally dedupe by actual date as well as named shape and axis.
   if(!canAddOverlay(overlaySelections,overlayLoads,key)) return false;
   overlayLoads.add(key);
   try {
     const color=nextLegendColor(colorCursor++);
-    const style=mergeSvgStyle(requestedStyle??{color,lineStyle:'none',lineWidth:2});
+    const style=mergeSvgStyle({color,lineStyle:'none',lineWidth:2});
     const previews=await makeColoredPair(pair,style);
     if(overlaySelections.has(key)) {
       releaseColoredPair(previews);
       return false;
     }
-    const entry={sourcePair:{psd:pair.psd,octave:pair.octave},
-      originalColor:previews.originalColor,color:style.color??'#FFFFFF',style,
-      saving:false,csvFiles,downloading:false};
-    for(const key of ['psd','octave']) {
-      const preview=previews[key],element=document.createElement('img');
-      element.alt='';
-      element.decoding='async';
-      element.className='reference-overlay-image';
-      element.style.background='transparent';
-      element.src=preview.url;
-      entry[key]={element,ratio:preview.height/preview.width,
-        blobUrl:preview.blobUrl};
-    }
-    overlaySelections.set(key,entry);
+    mountReferencePair(key,label,pair,style,previews,csvFiles);
     markSceneSelectionChanged();
-    document.getElementById('psd-overlays').append(entry.psd.element);
-    document.getElementById('octave-overlays').append(entry.octave.element);
-    appendReferenceHistory(key,label,entry);
     fitSvgHeightToPane();
     return true;
   } finally {
@@ -1161,9 +1038,9 @@ async function referenceImage(key,info) {
       const response=await fetch(calibrationUrl,{cache:'no-store'});
       if(!response.ok) throw new Error('calibration JSON HTTP '+response.status);
       const calibration=parseSvgCalibration(await response.json());
-      const element=referenceImages.get(key).element;
-      if(typeof element.decode==='function') await element.decode();
-      installCalibrationPicking(key,calibration);
+      const base=referenceImages.get(key);
+      base.markers=installMarkerOverlay(key,calibration,base.element,overlaySelections,markSceneSelectionChanged);
+      fitSvgHeightToPane();
     } catch(error) {
       console.warn('SVG calibration metadata unavailable for '+key+':',error);
     }
@@ -1198,6 +1075,7 @@ function removeReferenceOverlay(key) {
   entry.octave.element.remove();
   entry.legend.remove();
   overlaySelections.delete(key);
+  for(const type of ['psd','octave'])referenceImages.get(type)?.markers?.sync(key);
   markSceneSelectionChanged();
   refreshAxisChecks();
   releaseColoredPair(entry);
@@ -1219,17 +1097,15 @@ async function changeLegendStyle(key,patch) {
       releaseColoredPair(next);
       return;
     }
-    const previous={psd:{blobUrl:entry.psd.blobUrl},
-      octave:{blobUrl:entry.octave.blobUrl}};
-    for(const key of ['psd','octave']) {
-      entry[key].element.src=next[key].url;
-      entry[key].ratio=next[key].height/next[key].width;
-      entry[key].blobUrl=next[key].blobUrl;
+    const previous={psd:entry.psd,octave:entry.octave};
+    for(const type of ['psd','octave']) {
+      next[type].element.dataset.overlayKey=key;
+      entry[type].element.replaceWith(next[type].element);
     }
-    entry.style=style;
-    entry.originalColor=next.originalColor;
-    entry.color=style.color??entry.originalColor??'#FFFFFF';
+    Object.assign(entry,next,{style});
     entry.legend.style.color=entry.color;
+    for(const type of ['psd','octave'])referenceImages.get(type)?.markers?.sync(key);
+    markSceneSelectionChanged();
     fitSvgHeightToPane();
     legendMenu.hidden=true;
     releaseColoredPair(previous);
@@ -1613,7 +1489,9 @@ function captureSceneOverlays() {
     return {
       key,
       label:entry.label,
-      style:{...entry.style},
+      color:entry.style.color,
+      line:{lineWidth:entry.style.lineWidth,lineStyle:entry.style.lineStyle},
+      marker:entry.marker.map(point=>({...point})),
     };
   });
 }
@@ -1628,7 +1506,7 @@ async function prepareSceneOverlays(scene) {
         psd:sceneAssetUrl(saved.files.psd),
         octave:sceneAssetUrl(saved.files.octave),
       };
-      const style=mergeSvgStyle(saved.style);
+      const style=mergeSvgStyle({color:saved.color,...saved.line});
       const previews=await makeColoredPair(pair,style);
       const csvFiles=(saved.downloadFiles||[]).map(file=>({
         name:file.name,url:file.url,
@@ -1652,23 +1530,7 @@ async function restoreSceneOverlays(scene) {
     colorCursor=0;
     for(const item of prepared) {
       const {saved,pair,style,previews,csvFiles}=item;
-      const entry={
-        sourcePair:pair,color:style.color??'#FFFFFF',style,saving:false,
-        csvFiles,downloading:false,
-      };
-      for(const key of ['psd','octave']) {
-        const preview=previews[key],element=document.createElement('img');
-        element.alt='';
-        element.decoding='async';
-        element.className='reference-overlay-image';
-        element.style.background='transparent';
-        element.src=preview.url;
-        entry[key]={element,ratio:preview.height/preview.width,blobUrl:preview.blobUrl};
-      }
-      overlaySelections.set(saved.key,entry);
-      document.getElementById('psd-overlays').append(entry.psd.element);
-      document.getElementById('octave-overlays').append(entry.octave.element);
-      appendReferenceHistory(saved.key,saved.label,entry);
+      mountReferencePair(saved.key,saved.label,pair,style,previews,csvFiles,saved.marker);
       colorCursor++;
     }
     refreshAxisChecks();

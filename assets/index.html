@@ -154,13 +154,14 @@ body.dragging-divider.vertical{cursor:row-resize}
  .cad-selection{bottom:6px;left:6px;font-size:11px}
  #reset-view{top:6px;right:6px}
 }
-.calibration-hover,.calibration-marker{position:absolute;z-index:4;transform:translate(-50%,-100%);pointer-events:none;
-  padding:2px 5px;border:1px solid currentColor;border-radius:3px;background:transparent;
-  color:#111;font:12px/1.35 "Segoe UI","Microsoft YaHei",sans-serif;white-space:nowrap}
-.calibration-hover{opacity:.82;border-style:dashed}
-.calibration-marker{font-weight:600;pointer-events:auto;cursor:pointer;background:#fff}
-.calibration-marker::after,.calibration-hover::after{content:"";position:absolute;left:50%;bottom:0;width:7px;height:7px;
-  transform:translate(-50%,50%);border-radius:50%;background:currentColor;box-shadow:0 0 0 1px #fff}
+.calibration-overlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;
+  overflow:visible;pointer-events:none;user-select:none;font:12px/1.35 "Segoe UI","Microsoft YaHei",sans-serif}
+.calibration-label{transform:scale(var(--label-scale-x),var(--label-scale-y));fill:currentColor}
+.calibration-label rect{fill:#fff;stroke:currentColor}
+.calibration-label circle{stroke:#fff;stroke-width:2;paint-order:stroke fill}
+.calibration-hover{opacity:.82}
+.calibration-hover rect{fill:none;stroke-dasharray:3 3}
+.calibration-marker{font-weight:600;pointer-events:auto;cursor:pointer}
 </style>
 
 </head>

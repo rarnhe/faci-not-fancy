@@ -27,11 +27,28 @@ export function svgPointFromClient(cal:SvgCalibration,rect:{left:number;top:numb
  return {x:vb[0]+(clientX-rect.left)/rect.width*vb[2],y:vb[1]+(clientY-rect.top)/rect.height*vb[3]};
 }
 function interpolate(axis:SvgCalibration['axes']['x'],t:number){
- return axis.type==='log'?axis.min*Math.pow(axis.max/axis.min,t):axis.min+(axis.max-axis.min)*t;
+ if(t===0)return axis.min;
+ if(t===1)return axis.max;
+ return axis.type==='log'
+  ?Math.exp(Math.log(axis.min)+t*(Math.log(axis.max)-Math.log(axis.min)))
+  :axis.min+(axis.max-axis.min)*t;
 }
 export function svgPointToData(cal:SvgCalibration,x:number,y:number){
  const p=cal.plot;
- if(x<p.x1||x>p.x2||y<p.y1||y>p.y2)return null;
+ if(!finite(x)||!finite(y)||x<p.x1||x>p.x2||y<p.y1||y>p.y2)return null;
  const tx=(x-p.x1)/(p.x2-p.x1),ty=(p.y2-y)/(p.y2-p.y1);
  return {x:interpolate(cal.axes.x,tx),y:interpolate(cal.axes.y,ty)};
+}
+
+function fraction(axis:SvgCalibration['axes']['x'],value:number){
+ if(!finite(value)||value<axis.min||value>axis.max)return null;
+ if(axis.type==='log')return (Math.log(value)-Math.log(axis.min))/(Math.log(axis.max)-Math.log(axis.min));
+ return (value-axis.min)/(axis.max-axis.min);
+}
+/** Reproject stored data against the current plot. SVG Y increases downwards. */
+export function dataToSvgPoint(cal:SvgCalibration,x:number,y:number){
+ const tx=fraction(cal.axes.x,x),ty=fraction(cal.axes.y,y);
+ if(tx===null||ty===null)return null;
+ const p=cal.plot;
+ return {x:p.x1+tx*(p.x2-p.x1),y:p.y2-ty*(p.y2-p.y1)};
 }
