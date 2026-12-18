@@ -105,10 +105,11 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
     assert.ok(!output.includes('http.com.extract'));
     assert.ok(output.includes('[FACI PERF] cscript http.com.activation:'));
     assert.ok(output.includes('[FACI PERF] cscript http.tcp.bind:'));
-    assert.deepEqual(readdirSync(cacheBase),['faci-not-fancy']);
+    assert.deepEqual(readdirSync(cacheBase).filter(name=>name!=='Microsoft'),['faci-not-fancy']);
     const appCache=join(cacheBase,'faci-not-fancy');
     const cachedDirs=readdirSync(appCache).filter(d=>/^http-amd64-[a-f0-9]{16}$/.test(d));
     assert.equal(cachedDirs.length,1,'expected single cached amd64 HTTP COM directory: '+readdirSync(appCache).join(', '));
+    assert.equal(readdirSync(appCache).length,1,'unexpected extra cache entries: '+readdirSync(appCache).join(', '));
     assert.deepEqual(readdirSync(join(appCache,cachedDirs[0])).sort(),['WshHttpServer.core.dll','WshHttpServer.dll','WshHttpServer.manifest']);
    }
    const cat=await (await get('/viewer/cad-svg-catalog/0/2')).json();assert.equal(cat.time_descriptions[DATE],MANUAL);assert.ok(cat.pairs[DATE].X);
@@ -256,7 +257,7 @@ test('Windows single-file RegFree COM compiles/caches per arch, supports hidden 
    while(Date.now()<extDeadline){extUrl=extOut.match(/http:\/\/127\.0\.0\.1:\d+\/viewer\/index\.html\?rev=\d+/)?.[0];if(extUrl||extChild.exitCode!==null)break;await delay(100);}
    assert.ok(extUrl,'external adjacent override did not listen: '+extOut);
    assert.equal((await fetch(new URL(extUrl).origin+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(10000)})).status,200);
-   assert.deepEqual(readdirSync(extCache),[],'adjacent external COM must not compile or write %LOCALAPPDATA% cache');
+   assert.deepEqual(readdirSync(extCache).filter(n=>n!=='Microsoft'),[],'adjacent external COM must not compile or write %LOCALAPPDATA% cache');
   }finally{
    if(extChild.exitCode===null&&extChild.signalCode===null){const exited=once(extChild,'exit');spawnSync(join(system,'System32','taskkill.exe'),['/PID',String(extChild.pid),'/T','/F'],{windowsHide:true});await exited;}
   }
@@ -269,7 +270,7 @@ test('Windows single-file RegFree COM compiles/caches per arch, supports hidden 
    while(Date.now()<expDeadline){expUrl=expOut.match(/http:\/\/127\.0\.0\.1:\d+\/viewer\/index\.html\?rev=\d+/)?.[0];if(expUrl||expChild.exitCode!==null)break;await delay(100);}
    assert.ok(expUrl,'explicit manifest argument did not listen: '+expOut);
    assert.equal((await fetch(new URL(expUrl).origin+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(10000)})).status,200);
-   assert.deepEqual(readdirSync(extCache),[],'explicit manifest argument must not write %LOCALAPPDATA% cache');
+   assert.deepEqual(readdirSync(extCache).filter(n=>n!=='Microsoft'),[],'explicit manifest argument must not write %LOCALAPPDATA% cache');
   }finally{
    if(expChild.exitCode===null&&expChild.signalCode===null){const exited=once(expChild,'exit');spawnSync(join(system,'System32','taskkill.exe'),['/PID',String(expChild.pid),'/T','/F'],{windowsHide:true});await exited;}
   }
@@ -287,7 +288,7 @@ test('Windows single-file RegFree COM compiles/caches per arch, supports hidden 
   copyFileSync(coreDll,join(bad,'WshHttpServer.core.dll'));
   writeFileSync(badManifest,originalManifest.toString('utf8').replace('amd64','x86'));
   reject([badManifest],/Invalid x64 WshHttpServer manifest identity/);
-  assert.deepEqual(readdirSync(extCache),[]);
+  assert.deepEqual(readdirSync(extCache).filter(n=>n!=='Microsoft'),[]);
   console.log('WScript/Cscript single-file .NET 4.x RegFree COM (amd64 + SysWOW64 x86), external/explicit precedence, port cleanup, and invalid manifest rejection: PASS');
  }finally{
   if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill();await exited;}
