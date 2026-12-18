@@ -28,15 +28,12 @@ jobs:
         run: npx playwright install chromium
       - run: npm test
         if: always()
-      - name: Upload Windows RegFree HTTP.sys release
+      - name: Upload Windows standalone release
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: FACInotFancy-Windows-x64-RegFree-COM
-          path: |
-            dist/FACInotFancy_cscript.js
-            dist/WshHttpServer.dll
-            dist/WshHttpServer.manifest
+          name: FACInotFancy-Windows-cscript
+          path: dist/FACInotFancy_cscript.js
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
