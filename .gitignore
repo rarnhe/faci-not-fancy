@@ -168,6 +168,3 @@ assets/**/*.csv
 /assets/**
 !/assets/README.md
 !/assets/index.html
-
-/src/native/wsh-http/build/
-/src/native/wsh-http/build-*/

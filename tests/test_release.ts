@@ -7,9 +7,10 @@ import {PSD_FIXTURE,OCTAVE_FIXTURE,buildEmbeddedFixture} from './embedded_fixtur
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {buildRelease,validateClassicJScript,lowerClassicJScript} from '../build.ts';
+import {WSH_HTTP_CSHARP_SOURCE,buildWshHttpIlSource,buildWshHttpManifest} from '../src/adapters/activex-http-source.ts';
 const ROOT=fileURLToPath(new URL('../',import.meta.url)),DIST=join(ROOT,'dist');
 export const OUTPUTS=['FACInotFancy_osascript.js','FACInotFancy_cscript.js'];
-test('only two JS scripts are built; external native HTTP components and user assets are preserved',async()=>{
+test('only two JS scripts are built; src/native is removed and optional external files/user assets are preserved',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-release-')),out=join(root,'dist'),legacyAssets=join(out,'assets');
  mkdirSync(legacyAssets,{recursive:true});
  const marker=mkdtempSync(join(legacyAssets,'preserve-')),source=mkdtempSync(join(ROOT,'assets','private-'));
@@ -17,8 +18,7 @@ test('only two JS scripts are built; external native HTTP components and user as
   writeFileSync(join(marker,'scene.json'),'{"local":true}');writeFileSync(join(source,'secret.csv'),'private data');
   // Simulate the previous build layout. Only known obsolete files are removed.
   for(const name of ['main.js','cad_viewer.js','index.html','package.json','faci.osascript.js','faci.cscript.js','FACInotFancy_wscript.js','FACInotFancy_wsh.js','FACInotFancy_automator.js'])writeFileSync(join(out,name),'obsolete');
-  // These legacy native files may still be loaded by a running WSH process.
-  // The current release embeds the native payload and must not unlink them.
+  // Optional external override files may coexist in dist/ if supplied manually.
   for(const name of ['WshHttpServer.dll','WshHttpServer.manifest'])writeFileSync(join(out,name),'keep while in use');
   writeFileSync(join(out,'drawing.csv'),'local note');
   await buildRelease({outputDir:out});
@@ -30,12 +30,23 @@ test('only two JS scripts are built; external native HTTP components and user as
   assert.equal(readFileSync(join(out,'WshHttpServer.manifest'),'utf8'),'keep while in use');
   assert.deepEqual(readdirSync(legacyAssets),[marker.split(/[\\/]/).pop()]);
   assert.equal(existsSync(join(ROOT,'src','adapters','browser')),false);
+  assert.equal(existsSync(join(ROOT,'src','native')),false,'src/native/ must be completely removed');
+  assert.equal(/[^\x00-\x7f]/.test(WSH_HTTP_CSHARP_SOURCE),false,'embedded C# source must be pure ASCII');
+  for(const arch of ['amd64','x86'] as const){
+   const il=buildWshHttpIlSource(arch),manifest=buildWshHttpManifest(arch);
+   assert.equal(/[^\x00-\x7f]/.test(il),false,'IL shim must be pure ASCII: '+arch);
+   assert.ok(il.endsWith('\n'),'IL source must end with trailing newline for ilasm.exe');
+   assert.equal(/[^\x00-\x7f]/.test(manifest),false,'manifest template must be pure ASCII: '+arch);
+  }
   const classic=readFileSync(join(out,'FACInotFancy_cscript.js'),'ascii');validateClassicJScript(classic);
   assert.match(classic,/var faciBrowserBase64=/);
   assert.doesNotMatch(classic,/faciHttpDllBase64|faciHttpManifestBase64|FACInotFancy-http|http\.com\.extract/);
   assert.match(classic,/Microsoft\.Windows\.ActCtx/);
   assert.match(classic,/WshHttpServer\.Server/);
-  assert.doesNotMatch(readFileSync(join(out,'FACInotFancy_osascript.js'),'ascii'),/faciHttpDllBase64|faciHttpManifestBase64/);
+  assert.match(classic,/TcpListener/);
+  assert.match(classic,/csc\.exe/);
+  assert.match(classic,/ilasm\.exe/);
+  assert.doesNotMatch(readFileSync(join(out,'FACInotFancy_osascript.js'),'ascii'),/faciHttpDllBase64|faciHttpManifestBase64|TcpListener|csc\.exe|WshHttpServer/);
   assert.ok(!readFileSync(join(ROOT,'build.ts'),'utf8').includes('spawnSync'),'TS build must not compile native sources');
 
   assert.match(classic,/SendBase64/);
