@@ -40,6 +40,7 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#fff}
 .scene-window-close{width:26px;height:26px;border:0;border-radius:5px;background:transparent;
   color:#333;font:18px/1 sans-serif;cursor:pointer}
 .scene-window-close:hover{background:#dfe5ea}
+#scene-context-menu{z-index:31}
 #scene-tree-list{min-height:30px;overflow:auto;padding:6px}
 .scene-tree-empty{padding:10px 8px;color:#78838d;font-size:13px}
 .scene-tree-item{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;
@@ -189,6 +190,10 @@ body.dragging-divider.vertical{cursor:row-resize}
       </div>
       <div id="scene-tree-list" role="tree" aria-label="场景列表"></div>
       <div id="scene-tree-status" role="status"></div>
+    </div>
+    <div id="scene-context-menu" class="cad-context-menu" hidden role="menu" aria-label="场景操作">
+      <button type="button" role="menuitem" id="scene-pin">置顶</button>
+      <button type="button" role="menuitem" id="scene-rename">重命名</button>
     </div>
   </section>
   <div id="main-splitter" class="splitter" role="separator" aria-label="拖动调整 CAD 与 SVG 区域宽度" aria-orientation="vertical" tabindex="0"></div>

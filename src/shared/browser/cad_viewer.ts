@@ -1354,7 +1354,42 @@ function markSceneSelectionChanged() {
   renderSceneTree();
 }
 
+const sceneMenu=document.getElementById('scene-context-menu');
+let renameTarget=null;
+function hideSceneMenu() {
+  sceneMenu.hidden=true;
+}
+document.addEventListener('pointerdown',event=>{
+  if(!sceneMenu.contains(event.target)) hideSceneMenu();
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape') hideSceneMenu();
+});
+sceneTreeList.addEventListener('scroll',hideSceneMenu);
+window.addEventListener('resize',hideSceneMenu);
+
+function showSceneMenu(event,scene) {
+  event.preventDefault();
+  if(sceneSaveBusy || !sceneSaveBackdrop.hidden) return;
+  closeContextMenus();
+  const pane=document.getElementById('cad-pane'),bounds=pane.getBoundingClientRect();
+  sceneMenu.hidden=false;
+  sceneMenu.style.left=Math.max(0,Math.min((event.clientX-bounds.left)/pageZoom,
+    pane.clientWidth-sceneMenu.offsetWidth))+'px';
+  sceneMenu.style.top=Math.max(0,Math.min((event.clientY-bounds.top)/pageZoom,
+    pane.clientHeight-sceneMenu.offsetHeight))+'px';
+  document.getElementById('scene-pin').onclick=()=>{
+    hideSceneMenu();
+    void persistScene('pin',scene);
+  };
+  document.getElementById('scene-rename').onclick=()=>{
+    hideSceneMenu();
+    openSceneSaveDialog(scene);
+  };
+}
+
 function renderSceneTree() {
+  hideSceneMenu();
   sceneTreeList.replaceChildren();
   if(!sceneStore.scenes.length) {
     const empty=document.createElement('div');
@@ -1370,6 +1405,8 @@ function renderSceneTree() {
     button.setAttribute('role','treeitem');
     button.setAttribute('aria-selected',String(scene.id===activeSceneId));
     button.textContent=scene.name;
+    button.setAttribute('aria-haspopup','menu');
+    button.addEventListener('contextmenu',event=>showSceneMenu(event,scene));
     button.addEventListener('click',()=>{void activateSavedScene(scene.id);});
     sceneTreeList.append(button);
   }
@@ -1534,18 +1571,24 @@ async function activateSavedScene(id) {
   }
 }
 
-function openSceneSaveDialog() {
+function openSceneSaveDialog(target=null) {
+  if(sceneSaveBusy) return;
+  renameTarget=target;
+  sceneSaveForm.setAttribute('aria-label',target?'重命名场景':'保存场景');
+  sceneSaveConfirm.textContent=target?'重命名':'保存';
+  sceneNameInput.placeholder=target?'输入新场景名':'设置待保存场景名';
+  sceneNameInput.setAttribute('aria-label',sceneNameInput.placeholder);
   sceneSaveError.textContent='';
-  sceneNameInput.value='';
+  sceneNameInput.value=target?.name??'';
   sceneSaveBackdrop.hidden=false;
-  sceneNameInput.focus();
+  sceneNameInput.select();
 }
 function closeSceneSaveDialog() {
   if(sceneSaveBusy) return;
   sceneSaveBackdrop.hidden=true;
   sceneSaveError.textContent='';
 }
-sceneSaveTrigger.addEventListener('click',openSceneSaveDialog);
+sceneSaveTrigger.addEventListener('click',()=>openSceneSaveDialog());
 document.getElementById('scene-save-cancel').addEventListener('click',closeSceneSaveDialog);
 sceneSaveBackdrop.addEventListener('pointerdown',event=>{
   if(event.target===sceneSaveBackdrop) closeSceneSaveDialog();
@@ -1554,9 +1597,10 @@ document.addEventListener('keydown',event=>{
   if(event.key==='Escape' && !sceneSaveBackdrop.hidden) closeSceneSaveDialog();
 });
 
-async function persistCurrentScene() {
+async function persistScene(action,target) {
+  const pin=action==='pin';
   const name=sceneNameInput.value.trim();
-  if(!name) {
+  if(!pin && !name) {
     sceneSaveError.textContent='请输入场景名称';
     sceneNameInput.focus();
     return;
@@ -1566,16 +1610,15 @@ async function persistCurrentScene() {
   sceneSaveConfirm.disabled=true;
   try {
     if(!sceneStore.revision) await refreshSceneStore();
-    const scene={
-      name,
-      view:captureSceneView(),
-      overlays:captureSceneOverlays(),
-    };
+    sceneTreeStatus.textContent='';
+    const mutation=target
+      ? {edit:pin?{action,id:target.id}:{action,id:target.id,name}}
+      : {scene:{name,view:captureSceneView(),overlays:captureSceneOverlays()}};
     const response=await fetch('./scenes.json',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
       cache:'no-store',
-      body:JSON.stringify({revision:sceneStore.revision,scene}),
+      body:JSON.stringify({revision:sceneStore.revision,...mutation}),
     });
     const result=await response.json();
     if(!response.ok) {
@@ -1583,16 +1626,19 @@ async function persistCurrentScene() {
       throw new Error(result.error||'保存场景失败，HTTP '+response.status);
     }
     sceneStore=result;
-    const saved=sceneStore.scenes.find(item=>
-      item.name.trim().toLowerCase()===name.toLowerCase());
-    activeSceneId=saved.id;
-    sceneOperationLabel.textContent=saved.name;
-    sceneOperationLabel.title=saved.name;
+    if(!target) activeSceneId=sceneStore.scenes.find(item=>
+      item.name.toLowerCase()===name.toLowerCase()).id;
+    const active=sceneStore.scenes.find(item=>item.id===activeSceneId);
+    if(active) {
+      sceneOperationLabel.textContent=active.name;
+      sceneOperationLabel.title=active.name;
+    }
     renderSceneTree();
+    if(pin) sceneTreeList.scrollTop=0;
     sceneSaveBackdrop.hidden=true;
     sceneSaveError.textContent='';
   } catch(error) {
-    sceneSaveError.textContent=error.message;
+    (pin?sceneTreeStatus:sceneSaveError).textContent=error.message;
   } finally {
     sceneSaveBusy=false;
     sceneSaveConfirm.disabled=false;
@@ -1600,7 +1646,7 @@ async function persistCurrentScene() {
 }
 sceneSaveForm.addEventListener('submit',event=>{
   event.preventDefault();
-  void persistCurrentScene();
+  void persistScene(renameTarget?'rename':'save',renameTarget);
 });
 
 function installSplitter(id,direction,callback) {

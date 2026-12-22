@@ -90,18 +90,34 @@ export function sceneResponse(state:CadState,payload?:unknown){
  if(payload!==undefined){
   const p=obj(payload,2);
   if(p.revision!==revision)throw new Conflict('场景已更新，请重新载入');
-  const scene=parseScene(obj(p.scene,3));
-  const index=scenes.findIndex(s=>s.name.toLowerCase()===scene.name.toLowerCase());
-  const old=scenes[index],now=new Date().toISOString();
-  change={...scene,id:old?.id??state.fs.newId(),name:old?.name??scene.name,
-   created_at:old?.created_at??now,updated_at:now};
-  if(index>=0)scenes[index]=change;
-  else if(scenes.length<500)scenes.push(change);
-  else throw Error('too many scenes');
+  if('edit' in p){
+   const edit=obj(p.edit,(p.edit as {action?:unknown})?.action==='rename'?3:2);
+   const index=scenes.findIndex(s=>s.id===edit.id);
+   if(index<0)throw Error('找不到该场景');
+   const target=scenes[index];
+   if(edit.action==='pin'){
+    if(index>0){scenes.splice(index,1);scenes.unshift(target);}
+   }else if(edit.action==='rename'){
+    const name=label(edit.name,120);
+    if(scenes.some(s=>s!==target&&s.name.toLowerCase()===name.toLowerCase()))
+     throw Error('场景名称已存在');
+    target.name=name;
+    target.updated_at=new Date().toISOString();
+   }else throw Error('未知场景操作');
+  }else{
+   const scene=parseScene(obj(p.scene,3));
+   const index=scenes.findIndex(s=>s.name.toLowerCase()===scene.name.toLowerCase());
+   const old=scenes[index],now=new Date().toISOString();
+   change={...scene,id:old?.id??state.fs.newId(),name:old?.name??scene.name,
+    created_at:old?.created_at??now,updated_at:now};
+   if(index>=0)scenes[index]=change;
+   else if(scenes.length<500)scenes.push(change);
+   else throw Error('too many scenes');
+  }
  }
  const pairs=resolvePairs(state,scenes);
- if(change){
-  if(change.overlays.some(o=>!pairs[o.key]))throw Error('scene key has no current SVG pair');
+ if(payload!==undefined){
+  if(change&&change.overlays.some(o=>!pairs[o.key]))throw Error('scene key has no current SVG pair');
   const content=JSON.stringify({scenes},null,2)+'\n';
   if(utf8(content).length>MAX_BYTES)throw Error('sidecar too large');
   state.fs.replaceText(path,content,raw);

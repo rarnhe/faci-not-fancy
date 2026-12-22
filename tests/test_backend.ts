@@ -102,6 +102,31 @@ test('scene files and API use the same complete overlays and reject extra or mis
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 
+test('scene edits preserve saved data and reject stale or invalid changes without writing',()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-edit-'));
+ try{
+  prepare(root);
+  const state=new CadState(root,fs,xml);state.refresh(true);
+  const file=join(root,'drawing.json');
+  const view={space:'picture-bounds-normalized-v1',target:[0,0,0],offset:[0,0,2],quaternion:[0,0,0,1],up:[0,1,0],zoom:1};
+  let result=sceneResponse(state);
+  for(const name of ['A','B','C'])
+   result=sceneResponse(state,{revision:result.revision,scene:{name,view,overlays:[]}});
+  const [a,b,c]=result.scenes,id=c.id;
+  const pinned=sceneResponse(state,{revision:result.revision,edit:{action:'pin',id}});
+  assert.deepEqual(pinned.scenes,[c,a,b]);
+  const raw=readFileSync(file,'utf8');
+  assert.throws(()=>sceneResponse(state,{revision:result.revision,edit:{action:'pin',id:a.id}}),Conflict);
+  const edit=(value:unknown)=>sceneResponse(state,{revision:pinned.revision,edit:value});
+  for(const name of ['a','  ','x'.repeat(121)])assert.throws(()=>edit({action:'rename',id,name}));
+  assert.throws(()=>edit({action:'pin',id:'missing'}));
+  assert.throws(()=>edit({action:'remove',id}));
+  assert.equal(readFileSync(file,'utf8'),raw);
+  const renamed=edit({action:'rename',id,name:' 新名称 '});
+  assert.deepEqual(sceneResponse(state).scenes,[{...c,name:'新名称',updated_at:renamed.scenes[0].updated_at},a,b]);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+
 test('invalid scene documents fail both HTTP reads and writes without replacing the original',()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-invalid-scene-'));
  try{

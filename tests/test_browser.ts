@@ -354,9 +354,9 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
     const source=await page.locator('#'+type+'-overlays img').first().evaluate(async e=>(await fetch((e as HTMLImageElement).src)).text());
     assert.match(source,/#4DAF4A/i);
    }
-   const save=async()=>{
+   const save=async(name='对比')=>{
     await page.locator('#scene-save-trigger').click();
-    await page.locator('#scene-name-input').fill('对比');
+    await page.locator('#scene-name-input').fill(name);
     await page.locator('#scene-save-confirm').click();
     await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
     return JSON.parse(readFileSync(join(root,'drawing.json'),'utf8')).scenes[0];
@@ -411,6 +411,38 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    assert.equal(savedAgain.id,scene.id);
    assert.deepEqual(savedAgain.overlays[0].marker,x.marker.slice(1));
    assert.deepEqual(savedAgain.overlays[1],scene.overlays[1]);
+
+   await save('第二项');
+   const rows=page.locator('.scene-tree-item'),sceneMenu=page.locator('#scene-context-menu');
+   const stored=()=>JSON.parse(readFileSync(join(root,'drawing.json'),'utf8')).scenes;
+   await rows.first().click({button:'right'});
+   assert.deepEqual(await sceneMenu.locator('button').allTextContents(),['置顶','重命名']);
+   await page.keyboard.press('Escape');
+   assert.ok(await sceneMenu.isHidden());
+   await rows.first().click({button:'right'});
+   await sceneMenu.getByText('重命名').click();
+   const input=page.locator('#scene-name-input');
+   assert.equal(await input.inputValue(),'对比');
+   await input.fill('改名后');
+   await input.press('Enter');
+   await rows.filter({hasText:'改名后'}).waitFor();
+   assert.equal(await page.locator('#cad-operation-label').textContent(),'第二项');
+   assert.deepEqual(stored()[0],{...savedAgain,name:'改名后',updated_at:stored()[0].updated_at});
+   await rows.last().click({button:'right'});
+   await sceneMenu.getByText('置顶').click();
+   await page.locator('.scene-tree-item[aria-selected="true"]').first().waitFor();
+   await page.waitForFunction(()=>document.querySelector('.scene-tree-item')?.textContent==='第二项');
+   assert.deepEqual(stored().map((s:any)=>s.name),['第二项','改名后']);
+   await rows.first().click({button:'right'});
+   await sceneMenu.getByText('重命名').click();
+   await input.fill('当前场景');
+   await input.press('Enter');
+   await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
+   assert.equal(await page.locator('#cad-operation-label').textContent(),'当前场景');
+   await page.reload();
+   await page.locator('#scene-list-trigger').click();
+   await rows.nth(1).waitFor();
+   assert.deepEqual(await rows.allTextContents(),['当前场景','改名后']);
    assert.deepEqual(errors,[]);
   }finally{await browser.close();}
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
