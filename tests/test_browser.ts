@@ -413,6 +413,7 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    assert.deepEqual(savedAgain.overlays[1],scene.overlays[1]);
 
    await save('第二项');
+   await page.locator('#scene-list-trigger').click();
    const rows=page.locator('.scene-tree-item'),sceneMenu=page.locator('#scene-context-menu');
    const stored=()=>JSON.parse(readFileSync(join(root,'drawing.json'),'utf8')).scenes;
    await rows.first().click({button:'right'});
