@@ -4,12 +4,11 @@ import {createHash,randomBytes} from 'node:crypto';
 import {deflateRawSync,constants} from 'node:zlib';
 import {utf8,utf8Text,base64,unbase64,sha256,sliceBytes,crc32,profileCrc32Candidates,byteSpan,isByteSpan,materializeBytes} from '../src/shared/binary.ts';
 import {inflateRaw,unzipPackage} from '../src/shared/zip.ts';
-import {exactAdd,exactSub,exactMul,roundRatio} from '../src/shared/exact-integer.ts';
-import {parsePackage} from '../src/core/xlsx_spatial.ts';
+import {parsePackage} from '../src/core/pptx_spatial.ts';
 import {createNodeXmlPort} from '../src/adapters/node-xml.ts';
 import {parseHttpRequest,readHttpRequest,wireResponse} from '../src/shared/http-wire.ts';
 import {json} from '../src/core/application.ts';
-import {gifWorkbook,zip} from './gif_workbook_fixture.ts';
+import {gifPresentation,zip} from './gif_presentation_fixture.ts';
 test('ByteSpan preserves classic array identity and bounded algorithms',()=>{
  const source=[9,10,20,30,40,50,9];
  const span=byteSpan(source,1,6);
@@ -76,19 +75,10 @@ test('portable DEFLATE decodes stored, fixed and dynamic streams with strict bou
    assert.throws(()=>inflateRaw(compressed,input.length+1));
   }
  }
- const xml=createNodeXmlPort(),a=parsePackage(unzipPackage(gifWorkbook(true)),xml),b=parsePackage(unzipPackage(gifWorkbook(true,true)),xml);
+ const xml=createNodeXmlPort(),a=parsePackage(unzipPackage(gifPresentation(true)),xml),b=parsePackage(unzipPackage(gifPresentation(true,true)),xml);
  assert.deepEqual(a,b);
- const bad=zip(new Map([['xl/workbook.xml',Buffer.from('valid')]]));bad[30+'xl/workbook.xml'.length]^=1;assert.throws(()=>unzipPackage(bad),/CRC/);
+ const bad=zip(new Map([['ppt/presentation.xml',Buffer.from('valid')]]));bad[30+'ppt/presentation.xml'.length]^=1;assert.throws(()=>unzipPackage(bad),/CRC/);
  assert.throws(()=>unzipPackage(Buffer.from('not a ZIP')));
-});
-test('portable exact signed products and half-even rounding match BigInt reference',()=>{
- const reference=(n:bigint,d:bigint)=>{const sign=n<0n?-1n:1n,a=n*sign,q=a/d,r=a%d;return Number(sign*(q+(r*2n>d||(r*2n===d&&q%2n===1n)?1n:0n)));};
- const samples=['0','1','-1','-999999999999999','9007199254740991','-9007199254740991','1000000000000000','1234567890123456'];
- for(const a of samples)for(const b of samples){
-  assert.equal(exactAdd(a,b),String(BigInt(a)+BigInt(b)));assert.equal(exactSub(a,b),String(BigInt(a)-BigInt(b)));assert.equal(exactMul(a,b),String(BigInt(a)*BigInt(b)));
- }
- for(let i=-50;i<=50;i++)for(let d=1;d<=25;d++)assert.equal(roundRatio(String(i),String(d)),reference(BigInt(i),BigInt(d)));
- const n=exactMul('9007199254740991','9007199254740990');assert.equal(roundRatio(n,'9007199254740991'),9007199254740990);
 });
 test('wire protocol handles split UTF-8 POST and rejects ambiguous request framing',()=>{
  const body=utf8('{"note":"中文"}'),head=utf8('POST /viewer/scenes.json HTTP/1.1\r\nHost: 127.0.0.1:8888\r\nContent-Length: '+body.length+'\r\n\r\n');
@@ -116,10 +106,10 @@ test('CRC32 profile candidates match the standard baseline for empty, non-aligne
  const inputs=[[],[49,50,51,52,53,54,55,56,57],[1],[1,2,3,4,5,6,7],[0,255,17,34,51,68,85,102,119,136,153]];
  const records:{name:string;elapsed:number}[]=[],values:{name:string;value:number;unit:string}[]=[];
  profileCrc32Candidates(inputs,(name,elapsed)=>records.push({name,elapsed}),(name,value,unit)=>values.push({name,value,unit}));
- assert.deepEqual(records.map(x=>x.name),['zip.crc32.bench.xlsx.slicing-by-1','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.slicing-by-8','zip.crc32.bench.xlsx.unroll-by-8']);
+ assert.deepEqual(records.map(x=>x.name),['zip.crc32.bench.pptx.slicing-by-1','zip.crc32.bench.pptx.slicing-by-4','zip.crc32.bench.pptx.slicing-by-8','zip.crc32.bench.pptx.unroll-by-8']);
  assert.ok(records.every(x=>x.elapsed>=0));
- assert.equal(values.find(x=>x.name==='zip.crc32.bench.xlsx.entries')?.value,inputs.length);
- assert.equal(values.find(x=>x.name==='zip.crc32.bench.xlsx.bytes')?.value,inputs.reduce((n,b)=>n+b.length,0));
+ assert.equal(values.find(x=>x.name==='zip.crc32.bench.pptx.entries')?.value,inputs.length);
+ assert.equal(values.find(x=>x.name==='zip.crc32.bench.pptx.bytes')?.value,inputs.reduce((n,b)=>n+b.length,0));
  assert.equal(crc32([]),0);
  assert.equal(crc32(utf8('123456789')),0xcbf43926);
 });

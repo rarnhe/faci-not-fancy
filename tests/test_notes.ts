@@ -10,14 +10,14 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {parseNotes,serializeNotes,syncNotes,mergeNotes,notesPath} from '../src/core/notes.ts';
 import {createNodeFilePort} from '../src/adapters/node-fs.ts';
 import {createApplication} from '../src/hosts/node.ts';
-import {gifWorkbook} from './gif_workbook_fixture.ts';
+import {gifPresentation} from './gif_presentation_fixture.ts';
 
 import {DATE,EARLIER,LATER,MANUAL,pair,prepare} from './notes_fixture.ts';
 
 test('portable notes CSV preserves quoted UTF-8 remarks, deduplicates and sorts keys',()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-notes-core-')),path=join(root,'drawing.csv');
  try{
-  const fs=createNodeFilePort();assert.equal(notesPath(join(root,'drawing.xlsx')),path);
+  const fs=createNodeFilePort();assert.equal(notesPath(join(root,'drawing.pptx')),path);
   assert.deepEqual(syncNotes(fs,path,[]),[]);assert.equal(existsSync(path),false);
   const existing=[{folder:'Z_MACHINE',timestamp:DATE,note:MANUAL}];
   writeFileSync(path,'\uFEFF文本框,时间,备注\r\n'+serializeNotes(existing).slice(1));
@@ -37,9 +37,9 @@ test('portable notes CSV preserves quoted UTF-8 remarks, deduplicates and sorts 
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 
-test('real XLSX discovery registers only valid paired dates and catalog reads external notes',async()=>{
+test('real PPTX discovery registers only valid paired dates and catalog reads external notes',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-notes-api-'));prepare(root);
- const workbook=readFileSync(join(root,'drawing.xlsx')),path=join(root,'drawing.csv');
+ const workbook=readFileSync(join(root,'drawing.pptx')),path=join(root,'drawing.csv');
  const {server,state}=await createApplication(root);
  try{
   assert.ok(readFileSync(path,'utf8').startsWith('\uFEFFA_MACHINE,'));
@@ -54,7 +54,7 @@ test('real XLSX discovery registers only valid paired dates and catalog reads ex
   const edited=await catalog();assert.equal(edited.time_descriptions[DATE],MANUAL);
   pair(root,'Z_MACHINE',EARLIER,'Z');const updated=await catalog();assert.ok(updated.pairs[EARLIER].Z);
   assert.deepEqual(parseNotes(readFileSync(path,'utf8')).map(r=>[r.folder,r.timestamp,r.note]),[['A_MACHINE',DATE,''],['Z_MACHINE',EARLIER,''],['Z_MACHINE',DATE,MANUAL]]);
-  assert.deepEqual(readFileSync(join(root,'drawing.xlsx')),workbook);
+  assert.deepEqual(readFileSync(join(root,'drawing.pptx')),workbook);
   const bad='bad,csv';writeFileSync(path,bad);const preserved=await catalog();assert.deepEqual(preserved.time_descriptions,{});assert.equal(readFileSync(path,'utf8'),bad);
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
 });
@@ -83,7 +83,7 @@ test('real Node entry creates headerless CSV in repository-root assets before br
   assert.ok(existsSync(path),'startup must generate notes before any HTTP request');
   assert.equal(readFileSync(path,'utf8'),'\uFEFFA_MACHINE,'+DATE+',\r\nZ_MACHINE,'+DATE+',\r\n');
   assert.equal(existsSync(join(project,'src','assets','drawing.csv')),false);
-  const manifest=await fetch(new URL('/viewer/cad-layout.json',url));assert.equal(manifest.status,200);assert.equal((await manifest.json()).workbook,'drawing.xlsx');
+  const manifest=await fetch(new URL('/viewer/cad-layout.json',url));assert.equal(manifest.status,200);assert.equal((await manifest.json()).workbook,'drawing.pptx');
   const html=await fetch(url);assert.equal(html.status,200);assert.equal(await html.text(),readFileSync(join(assets,'index.html'),'utf8'));
   console.log('Node CLI root assets startup CSV (headerless) before first browser request: PASS');
  }finally{

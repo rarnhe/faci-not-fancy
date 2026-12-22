@@ -1,5 +1,5 @@
 /** Small structural DOM interface; host adapters may use native DOM or JS. */
-export interface XmlAttr {localName:string;value:string}
+export interface XmlAttr {name:string;localName:string;value:string}
 export interface XmlNode {
  nodeType:number;localName:string;textContent:string|null;
  childNodes:ArrayLike<XmlNode>;attributes:ArrayLike<XmlAttr>;

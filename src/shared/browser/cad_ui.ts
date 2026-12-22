@@ -14,7 +14,7 @@ export const CUBOID_SELECTED_OPACITY = 1.00;
 
 
 /**
- * Stable visual stacking order, independent of XLSX object enumeration or
+ * Stable visual stacking order, independent of PPTX object enumeration or
  * the observer's camera angle. The workbook background renders first,
  * textboxes next, rectangles above, and ellipses last.
  */
@@ -174,7 +174,7 @@ export function textboxFont(run) {
     px+'px "'+(family||'Calibri')+'", "'+(east||'Microsoft YaHei')+'", sans-serif';
 }
 
-/** Calculate DrawingML run positions in original XLSX reference pixels.
+/** Calculate DrawingML run positions in original PPTX reference pixels.
     measure(text,run) returns width, ascent and descent (alphabetic baseline).
     A line uses the largest ascent and descent across its font runs. */
 export function layoutTextboxText(layout,width,height,measure) {
@@ -264,7 +264,7 @@ export function textboxTextureResolution(width,height,demand,maxTextureSize=4096
 }
 
 /**
- * XLSX anchors are the sole geometric reference. A sheet's image and
+ * PPTX transforms define the geometry. A slide's image and
  * shapes share a single uniform scale, regardless of raster pixel aspect.
  * Retain the common displayed image width and synchronized cameras.
  */
@@ -701,7 +701,7 @@ export function renderSvgLayer(source,style,kind) {
   return {markup,mask,originalColor};
 }
 
-// XLSX is the sole source of outline colors. An explicitly absent
+// PPTX is the sole source of outline colors. An explicitly absent
 // equipment/sensor border uses its exact fill RGB; an unresolved border
 // must not silently become a different color. Textboxes keep no border.
 export function cadOutlineSpec(item) {
@@ -734,7 +734,7 @@ export function cadOutlineSegments(positions) {
 }
 
 
-// Excel may omit alt text, or encode an empty description/title. Only
+// PowerPoint may omit alt text, or encode an empty description/title. Only
 // those rectangles take the shared planar sensor-outline route.
 export function rectangleHasAltText(altText) {
   const clean=value=>String(value??'').replaceAll('_x000D_','').trim();

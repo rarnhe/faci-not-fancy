@@ -15,7 +15,7 @@ function validKey(k:NoteKey){
 }
 function id(k:NoteKey){return '$'+k.folder.length+':'+k.folder+k.timestamp;}
 function cmp(a:string,b:string){return a<b?-1:a>b?1:0;}
-export function notesPath(workbook:string){if(!/\.xlsx$/i.test(workbook))throw Error('Expected XLSX');return workbook.replace(/\.xlsx$/i,'.csv');}
+export function notesPath(workbook:string){if(!/\.pptx$/i.test(workbook))throw Error('Expected PPTX');return workbook.replace(/\.pptx$/i,'.csv');}
 
 /** Strict RFC 4180 fields; accept UTF-8 BOM, CRLF/LF, multiline and doubled quotes. */
 function parseFields(raw:string):string[][]{

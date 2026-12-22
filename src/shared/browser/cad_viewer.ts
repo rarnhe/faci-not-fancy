@@ -1,6 +1,6 @@
 // @ts-nocheck
 // Ported from FACI-SVG-Compare 3f8bdcb935e48c49546f30450b1e7973460002df; incremental typing pending.
-// Linked Fab/Subfab Excel CAD viewer. Each picture starts at (0,0) in local XY.
+// Linked Fab/Subfab PowerPoint CAD viewer. Each picture starts at (0,0) in local XY.
 import * as THREE from 'three';
 import {startPageLifecycle} from './page_lifecycle.ts';
 import {parseSvgCalibration} from '../svg_calibration.ts';
@@ -27,7 +27,7 @@ const pointerStart = new WeakMap();
 let workbookName = '';
 function updateWorkbookTitle(name) {
   workbookName=name||'';
-  document.title=workbookName.replace(/\.xlsx$/i,'');
+  document.title=workbookName.replace(/\.pptx$/i,'');
 }
 document.title='';
 let syncing = false;
@@ -213,7 +213,7 @@ function updateLayerOutlines(layer) {
 function makeThickSegments(positions,outline,layer) {
   const segments=cadOutlineSegments(positions);
   if(!segments.length) return [];
-  // Only the original XLSX RGB (or exact fill RGB for a missing border).
+  // Only the original PPTX RGB (or exact fill RGB for a missing border).
   // No contrast underlay, shading, or alternate color fallback.
   const material=new THREE.MeshBasicMaterial({
     color:parseInt(outline.color.slice(1),16),transparent:true,opacity:1,
@@ -350,7 +350,7 @@ function drawShape(layer,item,rectangles=[]) {
   const colors=item.colors || {};
   const fillColor=colorValue(colors.fill,kind==='textbox'?0xffffff:0x3599c3);
   const outline=cadOutlineSpec(item);
-  if(item.outline_status==='unresolved') console.warn('Unresolved XLSX outline:',layer.sheetName,item.name);
+  if(item.outline_status==='unresolved') console.warn('Unresolved PPTX outline:',layer.sheetName,item.name);
   const opacity=kind==='textbox'
     ? (colors.fill==='无/透明'?0:1)
     : colors.fill==='无/透明' ? 0.13 : 0.68;
@@ -361,7 +361,7 @@ function drawShape(layer,item,rectangles=[]) {
   let clickTarget;
   if(kind==='ellipse') {
     // Scale the unit disk's vertices, not its parent: the outline and
-    // picking mesh share the original local XLSX width/height and rotation.
+    // picking mesh share the original local PPTX width/height and rotation.
     const {rx,ry}=ellipseRadii(w,h);
     const ellipseGeometry=new THREE.CircleGeometry(1,72);
     ellipseGeometry.scale(rx,ry,1);
@@ -419,7 +419,7 @@ function drawShape(layer,item,rectangles=[]) {
       }
     }
   } else {
-    // Textboxes follow XLSX fill/outline colors; unrecognized shapes stay flat.
+    // Textboxes follow PPTX fill/outline colors; unrecognized shapes stay flat.
     clickTarget=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);
     clickTarget.position.z=0.5;
     group.add(clickTarget);
@@ -476,7 +476,7 @@ async function loadCadTexture(url,contentType) {
   }
   return new Promise(resolve=>{
     new THREE.TextureLoader().load(url,texture=>resolve(texture),undefined,error=>{
-      console.error('XLSX embedded picture could not be loaded:',url,error);
+      console.error('PPTX embedded picture could not be loaded:',url,error);
       resolve(null);
     });
   });
@@ -1341,7 +1341,7 @@ const sceneSaveConfirm=document.getElementById('scene-save-confirm');
 async function refreshSceneStore() {
   const response=await fetch('./scenes.json',{cache:'no-store'});
   const data=await response.json();
-  if(!response.ok)throw new Error(response.status===400?'请检查 XLSX 同名场景文件的格式。':data.error);
+  if(!response.ok)throw new Error(response.status===400?'请检查 PPTX 同名场景文件的格式。':data.error);
   sceneStore=data;
   renderSceneTree();
 }
@@ -1850,7 +1850,7 @@ function watchWorkbook(initialRevision) {
     if(stopped) return;
     try {
       const response=await fetch('./workbook-status.json',{cache:'no-store'});
-      if(!response.ok) throw new Error('Workbook status HTTP '+response.status);
+      if(!response.ok) throw new Error('PPTX status HTTP '+response.status);
       const status=await response.json();
       if(stopped) return;
       showWorkbookWarning(status.reload_warning);
@@ -1867,7 +1867,7 @@ function watchWorkbook(initialRevision) {
         }
       }
     } catch(error) {
-      if(!stopped) showWorkbookWarning('暂时无法检查 XLSX 更新，将自动重试');
+      if(!stopped) showWorkbookWarning('暂时无法检查 PPTX 更新，将自动重试');
     } finally {
       if(!stopped) timer=setTimeout(poll,WORKBOOK_POLL_MS);
     }
@@ -1883,7 +1883,7 @@ async function initialize() {
     showWorkbookWarning(data.reload_warning);
     updateWorkbookTitle(data.workbook);
 
-    // XLSX image anchors supply the origin, size and displayed aspect.
+    // PPTX background bounds supply the origin, size and displayed aspect.
     // Decoded pixels are texture data only; never use them to rescale geometry.
     const layerImages=data.layers.map(src=>
       src?.objects?.find(item=>item.type==='image') || null);
@@ -1916,7 +1916,7 @@ async function initialize() {
     initialFit();
     referenceImage('psd',data.reference_svgs?.psd);
     referenceImage('octave',data.reference_svgs?.octave);
-    // The scene store is independent of the XLSX manifest and survives reloads.
+    // The scene store is independent of the PPTX manifest and survives reloads.
     void refreshSceneStore().catch(error=>{
       sceneTreeStatus.textContent='无法读取场景文件：'+error.message;
     });

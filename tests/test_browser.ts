@@ -15,12 +15,12 @@ test('Chromium WebGL blank CAD with independently fitted reference images',async
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
 });
 
-import {gifWorkbook,loopingGif,onceGif} from './gif_workbook_fixture.ts';
+import {gifPresentation,loopingGif,onceGif} from './gif_presentation_fixture.ts';
 import {setTimeout as delay} from 'node:timers/promises';
 
 test('real embedded GIFs animate the CAD WebGL texture and respect finite playback',async()=>{
- const root=mkdtempSync(join(tmpdir(),'faci-gif-')),path=join(root,'animated.xlsx');
- writeFileSync(path,gifWorkbook());
+ const root=mkdtempSync(join(tmpdir(),'faci-gif-')),path=join(root,'animated.pptx');
+ writeFileSync(path,gifPresentation());
  const {server}=await createApplication(root);
  try{
   await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');
@@ -36,7 +36,7 @@ test('real embedded GIFs animate the CAD WebGL texture and respect finite playba
    page.on('pageerror',e=>errors.push(e.message));
    await page.goto(base+'/viewer/index.html');
    await page.waitForFunction(()=>document.title==='animated');
-   assert.equal(await page.title(),'animated','loaded XLSX basename should become the page title');
+   assert.equal(await page.title(),'animated','loaded PPTX basename should become the page title');
    const read=()=>page.evaluate(async()=>{
     const path='/viewer/cad_viewer.js';const {layers}=await import(path);
     return layers.map((l:any)=>{
@@ -69,7 +69,7 @@ test('real embedded GIFs animate the CAD WebGL texture and respect finite playba
     assert.deepEqual(end[i].position,first[i].position);assert.deepEqual(end[i].target,first[i].target);assert.equal(end[i].zoom,first[i].zoom);
    }
    assert.deepEqual(errors,[]);
-   renameSync(path,join(root,'renamed.xlsx'));
+   renameSync(path,join(root,'renamed.pptx'));
    await page.waitForFunction(()=>document.title==='renamed',null,{timeout:15000});
    assert.equal(await page.title(),'renamed','successful workbook auto-refresh must update the title');
   }finally{await browser.close();}

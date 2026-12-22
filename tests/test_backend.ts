@@ -1,10 +1,11 @@
+import {presentationParts} from './gif_presentation_fixture.ts';
 import {payloadBytes} from '../src/shared/http-wire.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync,mkdirSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {parsePackage} from '../src/core/xlsx_spatial.ts';
+import {parsePackage} from '../src/core/pptx_spatial.ts';
 import {selectCsv,csvRank,nameMatches} from '../src/core/cad_svg_catalog.ts';
 import {CadState,manifest} from '../src/core/cad_service.ts';
 import {sceneResponse,Conflict} from '../src/core/scene_store.ts';
@@ -15,13 +16,77 @@ import {createNodeXmlPort} from '../src/adapters/node-xml.ts';
 import {selectWorkbookPath} from '../src/core/workspace.ts';
 const fs=createNodeFilePort(),xml=createNodeXmlPort();
 const selectWorkbook=(d:string)=>selectWorkbookPath(fs,d);
-function fixture(){const map=new Map<string,Buffer>();const add=(k:string,s:string)=>map.set(k,Buffer.from(s));const rel=(id:string,type:string,target:string)=>'<Relationship Id="'+id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'+type+'" Target="'+target+'"/>';const rels=(s:string)=>'<Relationships>'+s+'</Relationships>';add('xl/workbook.xml','<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Fab" r:id="a"/><sheet name="Subfab" r:id="b"/></sheets></workbook>');add('xl/_rels/workbook.xml.rels',rels(rel('a','worksheet','worksheets/sheet1.xml')+rel('b','worksheet','worksheets/sheet2.xml')));
- for(let i=1;i<=2;i++){add('xl/worksheets/sheet'+i+'.xml','<worksheet><sheetFormatPr defaultRowHeight="15"/><sheetData><row r="2" hidden="1"/></sheetData></worksheet>');add('xl/worksheets/_rels/sheet'+i+'.xml.rels',rels(rel('d','drawing','../drawings/drawing'+i+'.xml')));const mark=(tag:string,row:number)=>'<'+tag+'><row>'+row+'</row><rowOff>0</rowOff></'+tag+'>';const pic='<pic><nvPicPr><cNvPr name="background"/></nvPicPr><blipFill><blip r:embed="im"/></blipFill><spPr><xfrm><off x="0" y="bad"/><ext cx="900000" cy="762000"/></xfrm></spPr></pic>';const shape='<sp><nvSpPr><cNvPr name="ellipse"/><cNvSpPr/></nvSpPr><spPr><xfrm><off x="0"/><ext cx="10000" cy="10000"/></xfrm><prstGeom prst="ellipse"/></spPr></sp>';add('xl/drawings/drawing'+i+'.xml','<wsDr xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><twoCellAnchor>'+mark('from',0)+mark('to',3)+pic+'</twoCellAnchor><oneCellAnchor>'+mark('from',1)+shape+'</oneCellAnchor></wsDr>');add('xl/drawings/_rels/drawing'+i+'.xml.rels',rels(rel('im','image','../media/image.png')));}
- map.set('xl/media/image.png',Buffer.from([137,80,78,71]));return map;}
-test('XLSX strict two layers, hidden row, independent saved geometry and calibration',()=>{const sheets=parsePackage(fixture(),xml);assert.equal(sheets.length,2);assert.equal(sheets[0].objects[1].bounds_emu.y,381000);assert.equal(sheets[0].objects[1].bounds_emu.width,10000);assert.equal(sheets[0].objects[0].vertical_geometry.calibration_status,'applied');const m=manifest('a.xlsx',sheets,'.',1,1,fs);assert.equal(m.layers[0].objects[0].bounds_emu.y,0);assert.equal('image_part' in m.layers[0].objects[0],false);});
+
+function replaceXml(pkg:Map<string,Buffer>,path:string,from:string,to:string){
+ const source=pkg.get(path)!.toString();
+ assert.ok(source.includes(from));
+ pkg.set(path,Buffer.from(source.replace(from,to)));
+}
+const deck='ppt/presentation.xml',slide='ppt/slides/slide1.xml',layout='ppt/slideLayouts/slideLayout1.xml';
+test('PPTX order, layout picture, master fill and absolute EMU transforms',()=>{
+ const pkg=presentationParts(true);
+ replaceXml(pkg,deck,'r:id="a"/><p:sldId id="257" r:id="b"','r:id="b"/><p:sldId id="257" r:id="a"');
+ replaceXml(pkg,slide,'<p:cSld>','<p:cSld name="下层">');
+ replaceXml(pkg,slide,'<p:spTree>','<p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph/></p:nvPr></p:nvSpPr></p:sp><p:pic/>');
+ replaceXml(pkg,layout,'x="0" y="0"','x="-9525" y="19050"');
+ replaceXml(pkg,slide,'<a:xfrm>','<a:xfrm rot="5400000">');
+ const slides=parsePackage(pkg,xml);
+ assert.deepEqual(slides.map(s=>s.sheet),['Fab','下层']);
+ const [a,b]=slides.map(s=>s.objects);
+ assert.deepEqual(a[0].bounds_emu,{x:0,y:0,width:7620000,height:3810000});
+ assert.equal(a[0].geometry_source,'slide size');
+ assert.equal(a[0].image_part,'ppt/media/image2.gif');
+ assert.equal(b[0].image_part,'ppt/media/image1.gif');
+ assert.equal(b.length,3);
+ assert.equal(b[1].rotation_degrees,90);
+ assert.deepEqual(b[1].bounds_emu,a[1].bounds_emu);
+ assert.deepEqual(b[1].bounds_emu,{x:1000000,y:500000,width:5000000,height:2800000});
+ const m=manifest('a.pptx',slides,'.',1,1,fs);
+ assert.deepEqual(m.layers[1].image_origin_emu,{x:-9525,y:19050});
+ assert.equal(m.layers[1].objects[1].bounds_emu.y,480950);
+ assert.equal('image_part' in m.layers[0].objects[0],false);
+});
+test('PPTX layout overrides master background and resolves its own image relationship',()=>{
+ const pkg=presentationParts(true);
+ const master='ppt/slideMasters/slideMaster1.xml';
+ const source=pkg.get(layout)!.toString();
+ const pic=source.slice(source.indexOf('<p:pic>'),source.indexOf('</p:pic>')+8);
+ replaceXml(pkg,master,'<p:spTree/>','<p:spTree>'+pic+'</p:spTree>');
+ replaceXml(pkg,layout,pic,'');
+ replaceXml(pkg,'ppt/slideMasters/_rels/slideMaster1.xml.rels','</Relationships>',
+  '<Relationship Id="im" Type="urn:test/image" Target="../media/image2.gif"/></Relationships>');
+ assert.equal(parsePackage(pkg,xml)[0].objects[0].image_part,'ppt/media/image2.gif');
+ replaceXml(pkg,layout,'<p:sldLayout ','<p:sldLayout showMasterSp="0" ');
+ replaceXml(pkg,layout,'<p:cSld>','<p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="im"/></a:blipFill></p:bgPr></p:bg>');
+ const image=parsePackage(pkg,xml)[0].objects[0];
+ assert.equal(image.image_part,'ppt/media/image1.gif');
+ assert.equal(image.geometry_source,'slide size');
+});
+test('PPTX discovery skips temporary files and accepts uppercase extensions',()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-deck-'));
+ try{
+  for(const name of ['~$temp.pptx','.hidden.pptx','ignored.zip'])writeFileSync(join(root,name),'');
+  assert.equal(selectWorkbook(root),null);
+  const path=join(root,'工程.PPTX');writeFileSync(path,'');
+  assert.equal(selectWorkbook(root),path);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+test('PPTX rejects invalid pages, hidden or ambiguous backgrounds, broken links and missing Y',()=>{
+ for(const [path,from,to,error] of [
+  [deck,'<p:sldId id="257" r:id="b"/>','',/exactly 2 slides/],
+  [slide,'<p:sld ','<p:sld showMasterSp="0" ',/found 0/],
+  [layout,'<p:spTree>','<p:spTree><p:pic/>',/found 2/],
+  [slide,'y="500000"','',/invalid integer EMU/],
+  ['ppt/slides/_rels/slide1.xml.rels','/slideLayout"','/other"',/slideLayout relationship/],
+  ['ppt/slideLayouts/_rels/slideLayout1.xml.rels','Target="../media','TargetMode="External" Target="../media',/image relationship/]
+ ] as const){
+  const pkg=presentationParts(true);replaceXml(pkg,path,from,to);
+  assert.throws(()=>parsePackage(pkg,xml),error);
+ }
+});
 test('CSV cross-day strictly earlier and PSD companion',()=>{const p='B_20261204000000_+X_PSD.csv',t='B_20261203235959_+X_Time.csv';assert.equal(csvRank(t,'20261204000000'),1);assert.deepEqual(selectCsv([p,t,'B_20261203235900_+X_Time.csv','C_20261203235959_+X_Time.csv'],'20261204000000','X'),[p,t]);assert.equal(nameMatches('B12_foo','B1'),false);});
-test('workbook count and no-write scene reads, optimistic updates',async()=>{const d=mkdtempSync(join(tmpdir(),'faci-'));try{assert.equal(selectWorkbook(d),null);const s=new CadState(d,fs,xml);s.workbook=join(d,'a.xlsx');const empty=sceneResponse(s);assert.equal(existsSync(join(d,'a.json')),false);const scene={name:'A',view:{space:'picture-bounds-normalized-v1',target:[0,0,0],offset:[0,0,2],quaternion:[0,0,0,1],up:[0,1,0],zoom:1},overlays:[]};const a=sceneResponse(s,{revision:empty.revision,scene});const b=sceneResponse(s,{revision:a.revision,scene:{...scene,name:'a'}});assert.equal(a.scenes[0].id,b.scenes[0].id);assert.throws(()=>sceneResponse(s,{revision:empty.revision,scene}),Conflict);writeFileSync(join(d,'a.xlsx'),'');writeFileSync(join(d,'b.xlsx'),'');assert.throws(()=>selectWorkbook(d));}finally{rmSync(d,{recursive:true,force:true})}});
-test('HTTP blank startup, private XLSX and write routes',async()=>{const d=mkdtempSync(join(tmpdir(),'faci-'));const {server}=await createApplication(d);try{await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');const root='http://127.0.0.1:'+addr.port;const res=await fetch(root+'/viewer/cad-layout.json');assert.equal(res.status,200);assert.equal((await res.json()).layers.length,2);assert.equal((await fetch(root+'/viewer/assets/private.xlsx')).status,404);assert.equal((await fetch(root+'/viewer/cad-svg-style',{method:'POST'})).status,405);}finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(d,{recursive:true,force:true})}});
+test('workbook count and no-write scene reads, optimistic updates',async()=>{const d=mkdtempSync(join(tmpdir(),'faci-'));try{assert.equal(selectWorkbook(d),null);const s=new CadState(d,fs,xml);s.workbook=join(d,'a.pptx');const empty=sceneResponse(s);assert.equal(existsSync(join(d,'a.json')),false);const scene={name:'A',view:{space:'picture-bounds-normalized-v1',target:[0,0,0],offset:[0,0,2],quaternion:[0,0,0,1],up:[0,1,0],zoom:1},overlays:[]};const a=sceneResponse(s,{revision:empty.revision,scene});const b=sceneResponse(s,{revision:a.revision,scene:{...scene,name:'a'}});assert.equal(a.scenes[0].id,b.scenes[0].id);assert.throws(()=>sceneResponse(s,{revision:empty.revision,scene}),Conflict);writeFileSync(join(d,'a.pptx'),'');writeFileSync(join(d,'b.pptx'),'');assert.throws(()=>selectWorkbook(d));}finally{rmSync(d,{recursive:true,force:true})}});
+test('HTTP blank startup, private PPTX and write routes',async()=>{const d=mkdtempSync(join(tmpdir(),'faci-'));const {server}=await createApplication(d);try{await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');const root='http://127.0.0.1:'+addr.port;const res=await fetch(root+'/viewer/cad-layout.json');assert.equal(res.status,200);assert.equal((await res.json()).layers.length,2);assert.equal((await fetch(root+'/viewer/assets/private.pptx')).status,404);assert.equal((await fetch(root+'/viewer/cad-svg-style',{method:'POST'})).status,405);}finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(d,{recursive:true,force:true})}});
 
 import {createCoreApplication} from '../src/core/application.ts';
 import {PSD_FIXTURE,OCTAVE_FIXTURE} from './embedded_fixture.ts';

@@ -80,7 +80,7 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    const img=p.match(/^\/viewer\/cad-image\/(\d+)\/(\d+)$/);
    if(img){const v=state.image(Number(img[1]),Number(img[2]));return response(200,v.type,v.bytes);}
    const cat=p.match(/^\/viewer\/cad-svg-catalog\/(\d+)\/(\d+)$/);
-   if(cat){state.refresh();const gen=req.headers['x-cad-generation'];if(gen!==undefined&&gen!==String(state.generation))return json({error:'workbook updated'},409);return json(annotateCatalog(state,catalog(root,state.sheets,Number(cat[1]),Number(cat[2]),fs)));}
+   if(cat){state.refresh();const gen=req.headers['x-cad-generation'];if(gen!==undefined&&gen!==String(state.generation))return json({error:'PPTX updated'},409);return json(annotateCatalog(state,catalog(root,state.sheets,Number(cat[1]),Number(cat[2]),fs)));}
    if(p==='/viewer/csv-files'){state.refresh();return json({files:csvFilesForKey(root,state.sheets,queryValue(q,'key'),fs)});}
    if(p==='/viewer/scenes.json'){
     let payload:unknown;

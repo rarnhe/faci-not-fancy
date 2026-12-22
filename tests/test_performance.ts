@@ -79,7 +79,7 @@ test('browser profiling reports only valid same-origin and bounded metrics',()=>
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 
-test('Node startup profile reports XLSX read, ZIP, parse, notes and HTTP-ready stages',()=>{
+test('Node startup profile reports PPTX read, ZIP, parse, notes and HTTP-ready stages',()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-profile-node-')),lines:string[]=[];
  try{
   prepare(root);
@@ -90,7 +90,7 @@ test('Node startup profile reports XLSX read, ZIP, parse, notes and HTTP-ready s
    serve(_port,_handler,ready){ready(8765);},open(){},log(){},diagnostics
   });
   assert.equal(out,'OK');
-  for(const phase of ['arguments.parse','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen'])
+  for(const phase of ['arguments.parse','workspace.select','pptx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','pptx.parse','notes.sync','http.listen'])
    assert.ok(lines.some(line=>line.includes(' '+phase+':')),phase+' missing from '+lines.join('\n'));
  }finally{rmSync(root,{recursive:true,force:true});}
 });
@@ -104,7 +104,7 @@ function zipFixture(name:string,content:string){
  return Buffer.concat([local,central,end]);
 }
 test('ZIP profiling separates directory, member read, inflate, decode, CRC and byte counters',()=>{
- const name='xl/worksheets/sheet1.xml',content='<worksheet><sheetData><row r="1"/></sheetData></worksheet>',archive=zipFixture(name,content);
+ const name='ppt/slides/slide1.xml',content='<sld><cSld><spTree/></cSld></sld>',archive=zipFixture(name,content);
  const lines:{name:string;elapsed:number;unit?:string}[]=[];
  const profile={record(name:string,elapsed:number){lines.push({name,elapsed,unit:'ms'});},recordValue(name:string,value:number,unit:string){lines.push({name,elapsed:value,unit});}};
  const entries=unzipPackage(archive,profile);

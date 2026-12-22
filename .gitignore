@@ -158,7 +158,7 @@ vite.config.ts.timestamp-*
 
 node_modules/
 dist/
-assets/*.xlsx
+assets/*.pptx
 assets/*.json
 assets/**/*.svg
 assets/**/*.csv

@@ -122,7 +122,7 @@ class GifTexturePlayer {
  stop(){this.stopped=true;players.delete(this);this.saved=null;this.previous=null;}
 }
 
-/** Decode one original XLSX GIF. Keep only current and previous patch data. */
+/** Decode one original PPTX GIF. Keep only current and previous patch data. */
 export async function loadGifTexture(url:string):Promise<CanvasTexture>{
  const res=await fetch(url,{cache:'no-store'});
  if(!res.ok)throw Error('GIF HTTP '+res.status);

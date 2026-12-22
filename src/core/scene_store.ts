@@ -80,8 +80,8 @@ function resolvePairs(state:CadState,scenes:Scene[]){
 }
 
 export function sceneResponse(state:CadState,payload?:unknown){
- if(!state.workbook)throw new Conflict('当前没有已载入的 XLSX');
- const path=state.workbook.replace(/\.xlsx$/i,'.json'),kind=state.fs.stat(path);
+ if(!state.workbook)throw new Conflict('当前没有已载入的 PPTX');
+ const path=state.workbook.replace(/\.pptx$/i,'.json'),kind=state.fs.stat(path);
  if(kind!=='missing'&&kind!=='file')throw Error('invalid sidecar');
  const raw=kind==='file'?state.fs.readText(path):null;
  const scenes=raw===null?[]:readScenes(raw);

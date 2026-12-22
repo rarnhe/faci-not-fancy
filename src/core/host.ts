@@ -39,7 +39,7 @@ export function runHost(argv:string[],host:Host):string{
  if(check){
   const select=()=>selectWorkbookPath(host.fs,root),workbook=diagnostics?diagnostics.measure('workspace.select',select):select();
   if(diagnostics)diagnostics.report();
-  return workbook?'OK: workbook selected':'OK: blank workspace';
+  return workbook?'OK: PPTX selected':'OK: blank workspace';
  }
  const lifecycle=new PageLifecycle(!noBrowser);
  if(sync){
@@ -48,7 +48,7 @@ export function runHost(argv:string[],host:Host):string{
   if(diagnostics)diagnostics.report();
   return 'OK: '+rows.length+' note rows';
  }
- // Start native transports before workbook I/O so independent startup work overlaps.
+ // Start native transports before PPTX I/O so independent startup work overlaps.
  host.prepareHttp?.(port,diagnostics);
  let app:ReturnType<typeof createCoreApplication>;
  try{app=createCoreApplication(root,host.fs,host.xml,host.resources,lifecycle,diagnostics);}
