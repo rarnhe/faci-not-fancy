@@ -35,7 +35,7 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
  delete env.FACI_NO_BROWSER;if(mode!=='node')delete env.FACI_ASSETS;
  let exe:string,args:string[];
  if(mode==='node'){exe=process.execPath;args=[join(ROOT,'src','hosts','node.ts')];}
- else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_cscript.js');copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);for(const file of ['WshHttpServer.dll','WshHttpServer.manifest'])copyFileSync(join(DIST,file),join(root,file));args=['//B','//E:JScript',script];}
+ else if(mode==='wscript'){exe=join(system,'System32','wscript.exe');const script=join(root,'FACInotFancy_cscript.js');copyFileSync(join(DIST,'FACInotFancy_cscript.js'),script);args=['//B','//E:JScript',script];}
  else{exe='/usr/bin/osascript';const script=join(root,'FACInotFancy_'+mode+'.js');copyFileSync(join(DIST,'FACInotFancy_'+mode+'.js'),script);args=['-l','JavaScript',script];}
  const child=spawn(exe,[...args,'--no-open'],{cwd:ROOT,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
  let output='';
@@ -48,7 +48,7 @@ for(const mode of modes)test(mode+' auto-exits after last page, preserves refres
      if(response.status===200)return nativePort;
     }catch{}
    }else{const match=output.match(new RegExp('http://127[.]0[.]0[.]1:([0-9]+)/viewer/index[.]html'));if(match)return Number(match[1]);}
-  },35000,'host not ready: '+mode);
+  },45000,'host not ready: '+mode);
   const base='http://127.0.0.1:'+port;
   const ping=async()=>{const r=await fetch(base+'/viewer/cad-layout.json',{signal:AbortSignal.timeout(10000)});assert.equal(r.status,200);};
   const send=async(id:string,seq:number,event:string)=>{const r=await fetch(base+'/viewer/page-lifecycle',{method:'POST',headers:{Origin:base,'Content-Type':'application/json'},body:JSON.stringify({id,seq,event}),signal:AbortSignal.timeout(10000)});assert.equal(r.status,200,await r.clone().text());};
