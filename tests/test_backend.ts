@@ -1,3 +1,4 @@
+import {referenceFile} from '../src/shared/reference.ts';
 import {presentationParts} from './gif_presentation_fixture.ts';
 import {payloadBytes} from '../src/shared/http-wire.ts';
 import test from 'node:test';
@@ -41,7 +42,7 @@ test('PPTX order, layout picture, master fill and absolute EMU transforms',()=>{
  assert.equal(b[1].rotation_degrees,90);
  assert.deepEqual(b[1].bounds_emu,a[1].bounds_emu);
  assert.deepEqual(b[1].bounds_emu,{x:1000000,y:500000,width:5000000,height:2800000});
- const m=manifest('a.pptx',slides,'.',1,1,fs);
+ const m=manifest('a.pptx',slides,1,1);
  assert.deepEqual(m.layers[1].image_origin_emu,{x:-9525,y:19050});
  assert.equal(m.layers[1].objects[1].bounds_emu.y,480950);
  assert.equal('image_part' in m.layers[0].objects[0],false);
@@ -91,33 +92,25 @@ test('HTTP blank startup, private PPTX and write routes',async()=>{const d=mkdte
 import {createCoreApplication} from '../src/core/application.ts';
 import {PSD_FIXTURE,OCTAVE_FIXTURE} from './embedded_fixture.ts';
 
-test('embedded static resources are authoritative, with no disk fallback even when absent',()=>{
+test('only named reference files in test directories are exposed on demand',()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-static-'));
  try{
-  for(const name of ['index.html','PSD_base.svg','1-3-Octave_base.svg'])writeFileSync(join(root,name),'disk sentinel');
-  const html=Buffer.from('\uFEFF<!DOCTYPE html><title>内嵌页面</title>\r\n');
-  const port=createNodeFilePort(),guard={...port,stat(path:string){
-   assert.ok(!/[\\/](?:index\.html|PSD_base\.svg|1-3-Octave_base\.svg)$/i.test(path),'embedded manifest must not stat static resources');
-   return port.stat(path);
-  },readBytes(path:string,max:number){
-   assert.ok(!/[\\/](?:index\.html|PSD_base\.svg|1-3-Octave_base\.svg)$/i.test(path),'embedded routes must not read static resources');
-   return port.readBytes(path,max);
-  }};
-  const app=createCoreApplication(root,guard,xml,{script:'',embedded:{html,psd:PSD_FIXTURE,octave:OCTAVE_FIXTURE}});
+  const html=Buffer.from('<!DOCTYPE html><title>内嵌页面</title>'),dir=join(root,'test');
+  mkdirSync(dir);writeFileSync(join(root,'PSD_base.svg'),'wrong');
+  const app=createCoreApplication(root,fs,xml,{script:'',embedded:{html}});
   const get=(url:string)=>app.handle({method:'GET',url,headers:{host:'127.0.0.1:8888'},body:[]});
-  for(const [url,data,mime] of [['/viewer/index.html',html,'text/html; charset=utf-8'],['/viewer/assets/PSD_base.svg',PSD_FIXTURE,'image/svg+xml'],['/viewer/assets/1-3-Octave_base.svg',OCTAVE_FIXTURE,'image/svg+xml']] as const){
-   const r=get(url);assert.equal(r.status,200);assert.equal(r.headers['Content-Type'],mime);assert.deepEqual(Buffer.from(payloadBytes(r.body)),data);
-  }
-  assert.equal(app.state.getManifest().reference_svgs.psd.available,true);
-  assert.equal(app.state.getManifest().reference_svgs.octave.available,true);
-  const absent=createCoreApplication(root,guard,xml,{script:'',embedded:{html,psd:null,octave:null}});
-  assert.equal(absent.state.getManifest().reference_svgs.psd.available,false);
-  assert.equal(absent.state.getManifest().reference_svgs.octave.available,false);
-  assert.equal(absent.handle({method:'GET',url:'/viewer/assets/PSD_base.svg',headers:{host:'127.0.0.1:8888'},body:[]}).status,404);
-  // The normal file-backed Node/JXA mode is unchanged.
-  const disk=createCoreApplication(root,port,xml,{script:''});
-  assert.equal(disk.state.getManifest().reference_svgs.psd.available,true);
-  assert.equal(Buffer.from(payloadBytes(disk.handle({method:'GET',url:'/viewer/index.html',headers:{host:'127.0.0.1:8888'},body:[]}).body)).toString(),'disk sentinel');
+  assert.equal('reference_svgs' in app.state.getManifest(),false);
+  assert.deepEqual(Buffer.from(payloadBytes(get('/viewer/index.html').body)),html);
+  assert.throws(()=>referenceFile([{kind:'file',name:'psd_base.svg'},{kind:'file',name:'PSD_BASE.SVG'}],'psd_base.svg'),/多个/);
+  const url='/viewer/reference/test/psd_base.svg';
+  assert.equal(get(url).status,404);
+  writeFileSync(join(dir,'PSD_BASE.SVG'),PSD_FIXTURE);
+  assert.deepEqual(Buffer.from(payloadBytes(get(url).body)),PSD_FIXTURE);
+  writeFileSync(join(dir,'PSD_BASE.SVG'),OCTAVE_FIXTURE);
+  assert.deepEqual(Buffer.from(payloadBytes(get(url).body)),OCTAVE_FIXTURE);
+  writeFileSync(join(dir,'secret.json'),'private');
+  for(const path of ['/viewer/assets/PSD_base.svg','/viewer/reference/test/secret.json','/viewer/assets/test/secret.json','/viewer/reference/%2e%2e/psd_base.svg'])
+   assert.equal(get(path).status,404);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 

@@ -5,12 +5,12 @@ import {mkdtempSync,rmSync,writeFileSync,renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApplication} from '../src/hosts/node.ts';
-test('Chromium WebGL blank CAD with independently fitted reference images',async()=>{
+test('Chromium WebGL blank CAD ignores root references',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-browser-'));const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="white"/><path d="M0 180 L140 15 L300 170" stroke="blue" fill="none"/></svg>';
  writeFileSync(join(root,'PSD_base.svg'),svg);writeFileSync(join(root,'1-3-Octave_base.svg'),svg);
  const {server}=await createApplication(root);try{await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');
  const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
- try{const page=await browser.newPage({viewport:{width:1200,height:800}});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');await page.waitForSelector('#fab-stage canvas');await page.waitForSelector('#subfab-stage canvas');await page.waitForFunction(()=>['psd-reference','octave-reference'].every(id=>{const e=document.getElementById(id) as HTMLImageElement;return e?.complete&&e.naturalWidth>0}));assert.equal(await page.title(),'','blank workspace must keep an empty document title');assert.equal(await page.locator('.cad-layer canvas').count(),2);await page.locator('#main-splitter').focus();await page.keyboard.press('ArrowRight');await page.locator('#reference-splitter').focus();await page.keyboard.press('ArrowDown');assert.deepEqual(errors,[]);
+ try{const page=await browser.newPage({viewport:{width:1200,height:800}});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');await page.waitForSelector('#fab-stage canvas');await page.waitForSelector('#subfab-stage canvas');assert.equal(await page.locator('.reference-frame img[src]').count(),0);assert.equal(await page.title(),'','blank workspace must keep an empty document title');assert.equal(await page.locator('.cad-layer canvas').count(),2);await page.locator('#main-splitter').focus();await page.keyboard.press('ArrowRight');await page.locator('#reference-splitter').focus();await page.keyboard.press('ArrowDown');assert.deepEqual(errors,[]);
  }finally{await browser.close();}
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
 });
@@ -251,7 +251,7 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
  prepare(root);
  const svg=(body:string)=>'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="10 20 300 200"><g transform="translate(10 20)">'+body+'</g></svg>';
  for(const suffix of ['PSD','1-3-Octave']){
-  const base=join(root,suffix+'_base');
+  const base=join(root,'Z_MACHINE',suffix+'_base');
   writeFileSync(base+'.svg',svg('<rect width="300" height="200" fill="white"/><path d="M30 65 H270" stroke="red"/>'));
   const axes=suffix==='PSD'
    ?{x:{type:'log',min:1,max:1000,unit:'Hz'},y:{type:'log',min:1e-13,max:1e-5,unit:'g'}}
@@ -273,7 +273,10 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    const page=await browser.newPage({viewport:{width:1400,height:900}}),errors:string[]=[];
    page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
-   await page.waitForFunction(()=>document.querySelectorAll('svg.calibration-overlay').length===2);
+   await page.waitForFunction(()=>document.title==='drawing');
+   const references:string[]=[];
+   page.on('request',req=>{if(req.url().includes('/viewer/reference/'))references.push(req.url());});
+   assert.equal(await page.locator('.calibration-overlay').count(),0);
    const chartPoint=async(type:string,x:number,y:number)=>{
     const r=await page.locator('#'+type+'-reference').boundingBox();assert.ok(r);
     return {x:r.x+r.width*x/300,y:r.y+r.height*y/200};
@@ -284,8 +287,6 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
     return p;
    };
    const markers=page.locator('g.calibration-marker'),lines=page.locator('.reference-log-line');
-   await click('psd',80,65);
-   assert.equal(await markers.count(),0,'base guidelines have no owner');
    // Select two real SVG pairs via the CAD context menu.
    const ellipse=await page.evaluate(async()=>{
     const url='/viewer/cad_viewer.js',layer=(await import(url)).layers[0];
@@ -300,6 +301,7 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    for(const [index,axis] of ['X','Y'].entries()){
     await page.locator('#fab-stage .cad-submenu button[aria-label="'+axis+'"]').click();
     await lines.nth(index).waitFor();
+    assert.equal(references.length,4,'same folder must not re-read references');
    }
    await page.keyboard.press('Escape');
    const [keyX,keyY]=await lines.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-legend')!));
@@ -312,6 +314,8 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
     if(choice)await menu.getByText(choice,{exact:true}).click();
     await menu.waitFor({state:'hidden'});
    };
+   await click('psd',200,65);
+   assert.equal(await markers.count(),0,'base guidelines have no owner');
    await action(1,'线色 ›','红色');
    await click('psd',80,75);
    assert.equal(await markers.count(),0,'grid is excluded from the curve mask');
@@ -447,4 +451,210 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    assert.deepEqual(errors,[]);
   }finally{await browser.close();}
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
+});
+
+import {readdirSync} from 'node:fs';
+import {referenceNames} from '../src/shared/reference.ts';
+
+function prepareCharts(root:string){
+ prepare(root);
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200"><path class="curve" fill="none" stroke="red" d="M10 20 L150 100 L290 150"/></svg>';
+ const axis={type:'linear',min:0,max:100,unit:'Hz'};
+ const json=JSON.stringify({svg:{width:300,height:200,viewBox:[0,0,300,200]},plot:{x1:10,x2:290,y1:10,y2:190},axes:{x:axis,y:axis}});
+ for(const folder of ['Z_MACHINE','A_MACHINE']){
+  for(const file of referenceNames)writeFileSync(join(root,folder,file),file.endsWith('.svg')?svg:json);
+  for(const file of readdirSync(join(root,folder)))if(file.includes(DATE))writeFileSync(join(root,folder,file),svg);
+ }
+}
+const launchCharts=()=>chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+
+test('references are lazy, checked once per active folder, and released with the last pair',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-refs-'));
+ prepareCharts(root);
+ const {server}=await createApplication(root);
+ const browser=await launchCharts();
+ try{
+  await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+  const addr=server.address();assert.ok(addr&&typeof addr!=='string');
+  const page=await browser.newPage({viewport:{width:1400,height:900}});
+  const reads:string[]=[],messages:string[]=[];
+  page.on('dialog',async d=>{messages.push(d.message());await d.accept();});
+  page.on('request',r=>{if(r.url().includes('/viewer/reference/'))reads.push(r.url());});
+  await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
+  await page.waitForFunction(async()=>{const url='/viewer/cad_viewer.js';return (await import(url)).layers.every((l:any)=>l.hoverable.length>0);});
+  const lines=page.locator('.reference-log-line');
+  const select=async(i:number,axis='X')=>{
+   await page.keyboard.press('Escape');
+   const point=await page.evaluate(async i=>{
+    const url='/viewer/cad_viewer.js',l=(await import(url)).layers[i];
+    const mesh=l.hoverable.find((m:any)=>m.userData.cadObject.shape_kind==='ellipse');
+    l.scene.updateMatrixWorld(true);l.camera.updateMatrixWorld(true);
+    const v=mesh.getWorldPosition(l.camera.position.clone()).project(l.camera),r=l.renderer.domElement.getBoundingClientRect();
+    return {x:r.left+(v.x+1)*r.width/2,y:r.top+(1-v.y)*r.height/2};
+   },i);
+   await page.mouse.click(point.x,point.y,{button:'right'});
+   const stage=page.locator(i?'#subfab-stage':'#fab-stage');
+   await stage.locator('button[data-timestamp="'+DATE+'"]').click();
+   await stage.locator('.cad-submenu button[aria-label="'+axis+'"]').click();
+  };
+  const count=async(n:number)=>page.waitForFunction(n=>document.querySelectorAll('.reference-log-line').length===n,n);
+  assert.equal(reads.length,0);
+  await select(0);await count(1);
+  const first=await page.locator('#psd-reference').getAttribute('src');
+  assert.match(first!,/^blob:/);
+  const path=join(root,'Z_MACHINE',referenceNames[0]),original=readFileSync(path);
+  writeFileSync(path,'invalid while in use');
+  await select(0,'Y');await count(2);
+  assert.equal(reads.length,4);
+  writeFileSync(path,original);
+  for(const file of referenceNames){
+   const p=join(root,'A_MACHINE',file),raw=readFileSync(p);
+   writeFileSync(p,Buffer.concat([raw,Buffer.from(' ')]));
+   const [dialog]=await Promise.all([page.waitForEvent('dialog',{timeout:30000}),select(1)]);
+   assert.ok(dialog.message().includes(file));
+   assert.equal(await lines.count(),2);
+   assert.equal(await page.locator('#psd-reference').getAttribute('src'),first);
+   writeFileSync(p,raw);
+  }
+  assert.equal(messages.length,4);
+  await select(1);await count(3);
+  assert.equal(await page.locator('#psd-reference').getAttribute('src'),first);
+  await page.keyboard.press('Escape');
+  await page.locator('#scene-save-trigger').click();
+  await page.locator('#scene-name-input').fill('多目录');
+  await page.locator('#scene-save-confirm').click();
+  await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
+  const saved=JSON.parse(readFileSync(join(root,'drawing.json'),'utf8')).scenes[0];
+  assert.deepEqual(Object.keys(saved).sort(),['created_at','id','name','overlays','updated_at','view']);
+  await select(1);await count(2);
+  writeFileSync(join(root,'A_MACHINE',referenceNames[0]),'changed');
+  await page.locator('#scene-list-trigger').click();
+  const start=reads.length;
+  await page.locator('.scene-tree-item').click();
+  await page.locator('#scene-tree-status').filter({hasText:'不一致'}).waitFor();
+  assert.equal(reads.length-start,8);
+  assert.equal(await lines.count(),2);
+  assert.equal(await page.locator('#psd-reference').getAttribute('src'),first);
+  await page.locator('#scene-tree-close').click();
+  await select(0,'Y');await count(1);
+  await select(0);await count(0);
+  assert.equal(await page.locator('svg.calibration-overlay,.reference-frame img[src]').count(),0);
+  assert.equal(await page.evaluate(async url=>fetch(url).then(()=>true,()=>false),first!),false);
+  await page.keyboard.press('Escape');
+  writeFileSync(join(root,'A_MACHINE',referenceNames[0]),Buffer.concat([original,Buffer.from(' ')]));
+  await select(1);await count(1);
+  assert.notEqual(await page.locator('#psd-reference').getAttribute('src'),first);
+ }finally{await browser.close();server.close();rmSync(root,{recursive:true,force:true});}
+});
+
+test('standalone file HTML reads a selected deck, writes notes and scenes without HTTP',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'faci-local-'));
+ prepareCharts(root);
+ const browser=await launchCharts();
+ try{
+  const page=await browser.newPage();
+  const issues:string[]=[];
+  page.on('request',r=>{if(/^https?:/.test(r.url()))issues.push(r.url());});
+  page.on('pageerror',e=>issues.push(e.message));
+  // Simulate the picker and permission UI. All file reads and commits target real temp files.
+  await page.exposeFunction('projectFiles',(folder:string)=>readdirSync(join(root,folder),{withFileTypes:true}).map(e=>({name:e.name,kind:e.isFile()?'file':'directory'})));
+  await page.exposeFunction('projectRead',(folder:string,name:string)=>{
+   try{return Array.from(readFileSync(join(root,folder,name)));}catch{return null;}
+  });
+  await page.exposeFunction('projectWrite',(name:string,body:string)=>{
+   assert.ok(['drawing.json','drawing.csv'].includes(name));writeFileSync(join(root,name),body);
+  });
+  await page.addInitScript(()=>{
+   const w=window as any;
+   const directory=(folder:string):any=>({
+    name:folder,kind:'directory',queryPermission:async()=> 'granted',
+    async *values(){yield* await w.projectFiles(folder);},
+    getDirectoryHandle:async(name:string)=>directory(name),
+    getFileHandle:async(name:string,options:any)=>{
+     if(await w.projectRead(folder,name)===null){
+      if(!options?.create)throw new DOMException('missing','NotFoundError');
+      await w.projectWrite(name,'');
+     }
+     return {
+      getFile:async()=>new File([new Uint8Array(await w.projectRead(folder,name))],name,{lastModified:123}),
+      createWritable:async()=>{let body='';return {write:async(s:string)=>{body=s;},close:()=>w.projectWrite(name,body),abort:async()=>{}};}
+     };
+    }
+   });
+   w.showDirectoryPicker=async(options:any)=>{
+    if(options.mode!=='readwrite')throw Error('readwrite required');
+    w.picks=(w.picks||0)+1;
+    return directory('');
+   };
+  });
+  await page.goto(new URL('../dist/FACInotFancy.html',import.meta.url).href);
+  await page.locator('#open-project').click();
+  await page.waitForFunction(()=>document.title==='drawing');
+  assert.match(readFileSync(join(root,'drawing.csv'),'utf8'),/Z_MACHINE/);
+  await page.locator('#scene-save-trigger').click();
+  await page.locator('#scene-name-input').fill('离线');
+  await page.locator('#scene-save-confirm').click();
+  await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
+  const read=()=>JSON.parse(readFileSync(join(root,'drawing.json'),'utf8'));
+  assert.equal(read().scenes[0].name,'离线');
+  await page.locator('#scene-list-trigger').click();
+  await page.locator('.scene-tree-item').click({button:'right'});
+  await page.locator('#scene-rename').click();
+  await page.locator('#scene-name-input').fill('离线改名');
+  await page.locator('#scene-save-confirm').click();
+  await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
+  assert.equal(read().scenes[0].name,'离线改名');
+  const doc=read();
+  doc.scenes[0].overlays=['X','Y'].map(axis=>({
+   key:JSON.stringify({folder:'Z_MACHINE',match:'Z_MACHINE',timestamp:DATE,axis}),
+   label:axis,color:'#E41A1C',line:{lineWidth:2,lineStyle:'none'},marker:[{type:'psd',x:15,y:50}]
+  }));
+  writeFileSync(join(root,'drawing.json'),JSON.stringify(doc));
+  await page.locator('#scene-tree-close').click();
+  await page.locator('#scene-list-trigger').click();
+  await page.locator('.scene-tree-item').click();
+  await page.locator('.reference-log-line').nth(1).waitFor();
+  assert.equal(await page.locator('.calibration-marker').count(),2);
+  assert.equal(await page.evaluate(()=>(window as any).picks),1);
+  assert.deepEqual(issues,[]);
+ }finally{await browser.close();rmSync(root,{recursive:true,force:true});}
+});
+
+test('Chromium directory handles write both sidecars and reopen via IndexedDB',async()=>{
+ // Chromium restricts OPFS on file URLs. Supply a secure test origin in memory
+ // to use real FileSystemDirectoryHandle streams without a system picker.
+ const browser=await launchCharts();
+ try{
+  const page=await browser.newPage();
+  const html=readFileSync(new URL('../dist/FACInotFancy.html',import.meta.url));
+  await page.route('https://project.test/**',route=>route.fulfill({contentType:'text/html',body:html}));
+  await page.addInitScript(bytes=>{
+   (window as any).showDirectoryPicker=async()=>{
+    const root=await navigator.storage.getDirectory();
+    const handle=await root.getFileHandle('real.pptx',{create:true});
+    const writable=await handle.createWritable();
+    await writable.write(new Uint8Array(bytes));await writable.close();
+    const dir=await root.getDirectoryHandle('Z_MACHINE',{create:true});
+    for(const tag of ['PSD','1-3-Octave'])await dir.getFileHandle('Z_MACHINE_20261204000000_+X_'+tag+'.svg',{create:true});
+    return root;
+   };
+  },Array.from(gifPresentation(true)));
+  await page.goto('https://project.test/');
+  await page.locator('#open-project').click();
+  await page.waitForFunction(()=>document.title==='real');
+  await page.locator('#scene-save-trigger').click();
+  await page.locator('#scene-name-input').fill('浏览器文件流');
+  await page.locator('#scene-save-confirm').click();
+  await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
+  const files=await page.evaluate(async()=>{
+   const root=await navigator.storage.getDirectory();
+   return Promise.all(['real.csv','real.json'].map(async name=>(await (await root.getFileHandle(name)).getFile()).text()));
+  });
+  assert.match(files[0],/Z_MACHINE,20261204000000/);
+  assert.equal(JSON.parse(files[1]).scenes[0].name,'浏览器文件流');
+  await page.reload();
+  await page.waitForFunction(()=>document.title==='real');
+  await page.locator('#scene-list-trigger').click();
+  await page.locator('.scene-tree-item').filter({hasText:'浏览器文件流'}).waitFor();
+ }finally{await browser.close();}
 });

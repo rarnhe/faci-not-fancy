@@ -2,7 +2,7 @@
 
 面向 Fab / Subfab 工程测点的振动数据对比工具。以 PPTX 图纸作为空间数据源，使用 Three.js 重建联动 CAD 视图，并在右侧同步展示 PSD（功率谱密度）与 1/3 倍频程 SVG 图表。支持按测点、时间和方向检索测试结果、叠加对比、图例样式调整、CSV 下载和命名场景保存。
 
-Typescript（node）提供本地服务，Three.js 负责图纸交互，原生 SVG 展示频谱，原始 PPTX 和 SVG 保持只读，备注写入同名 CSV。
+可直接使用独立 HTML，或使用 Node、WSH、JXA 的本地服务。Three.js 负责图纸交互，原生 SVG 展示频谱，原始 PPTX 和 SVG 保持只读，备注写入同名 CSV。
 
 ## 功能概览
 
@@ -26,11 +26,18 @@ npm install
 
 ```text
 dist/
+├── FACInotFancy.html
 ├── FACInotFancy_osascript.js
 └── FACInotFancy_cscript.js
 ```
 
-`npm run build` 在所有平台只生成两个独立的纯单文件 JS 脚本，不调用外部 C++/CMake 工具链。每个文件内嵌 Three.js/GIF bundle、ZIP 解压、XML/几何、场景/备注和 HTTP 路由。不会在 dist 根目录生成 main.js、cad_viewer.js、index.html 或 package.json；HTML 唯一源码为 assets/index.html，Node 运行时读取文件，JXA 和 WSH 构建时均将其原始字节及 assets/PSD_base.svg、assets/1-3-Octave_base.svg 以 Base64 内嵌；浏览器内部 HTTP 路由仍叫 /viewer/cad_viewer.js，但它是内存资源而非磁盘文件。构建不再创建 dist/assets，也不复制或覆盖工程数据；旧 dist/assets 若存在则保留。
+在仓库根目录运行 `npm run build` 或 `node build.ts`。三种产物任选一个使用。均包含界面、Three.js、GIF 解码、PPTX 和场景处理代码。构建只需要程序源码和依赖，不需要工程数据。频谱底图与标定 JSON 在运行时从测量目录读取，更换它们无需重新构建。
+
+**独立 HTML** 可放在任意目录。用桌面版 Chrome 或 Edge 双击打开 `FACInotFancy.html`，点击「打开工程目录」，选择包含 PPTX 的目录并允许读写。页面不启动 HTTP 服务、不监听端口、不从 CDN 下载脚本。授权有效期间，场景和备注可以直接更新到 PPTX 旁边，单次保存无需重复选文件。可点击「切换工程」重新选择目录。
+
+浏览器尝试在 IndexedDB 中记住目录句柄。再次打开时，若权限仍有效则自动载入，否则可点击「恢复授权」或重新选择。权限持续时间由浏览器控制。句柄无法保存时，下次仍需手动选择。请只授权专用工程目录。写入操作排队执行，提交前检查内容变更，提交后复核，请避免在外部编辑器中同时写入同一个文件。
+
+**原生 JS** 继续使用本地 HTTP 服务，HTML 和浏览器脚本由发布文件直接提供。
 
 macOS：
 ```sh
@@ -41,7 +48,7 @@ Windows：
 ```cmd
 cscript //nologo //E:JScript dist\FACInotFancy_cscript.js --profile
 ```
-原生发布：Windows 与 macOS 均只需复制单个脚本（`FACInotFancy_cscript.js` 或 `FACInotFancy_osascript.js`）到任意工程目录，与唯一 PPTX、机台数据文件夹同级（Windows 支持直接双击 `wscript.exe` 无黑框启动）。CSV 备注和 JSON 场景也写入该目录；不需要 assets 子目录或独立 index.html / PSD_base.svg / 1-3-Octave_base.svg。构建时从仓库根目录 assets 读取静态资源，Base64 内嵌并在运行时从内存返回原始字节。修改底图或 HTML 后须重新构建两个发布脚本；Node 仍直接读取文件。若构建时某张可选参考 SVG 缺失，会给出警告，该图不可用（不会读取运行目录的同名 SVG，也不会生成假底图）。工程 PPTX、测点 SVG/CSV 和备注/场景不会嵌入 JS。
+将单个原生脚本放到工程目录，与唯一的 PPTX、机台数据文件夹同级。Windows 也可通过 wscript 双击运行。该目录不需要额外的 assets 子目录。
 
 ```text
 工程目录/
@@ -60,7 +67,7 @@ Windows 构建参考 Create.library-ms：先链接 TS 模块，再用 Babel IE6 
 
 macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP 辅助进程；XML 使用 Foundation NSXMLDocument（禁用 DTD、外部实体和 XInclude），不再内嵌 xmldom。Node 仍使用 xmldom，Windows 仍使用 MSXML。若 Windows 企业策略同时禁用 `csc.exe`/`COM` 且未提供外部同目录 COM 组件，则不能启动 HTTP 服务。
 
-均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes、--profile。添加 --profile（或设置 FACI_PROFILE=1）可输出统一的启动阶段耗时；Node 输出浏览器 bundle 构建、PPTX 读取/ZIP 解压/XML 几何解析、备注同步及 HTTP 就绪耗时，JXA/WSH 额外在首次请求时报告内嵌 HTML、浏览器脚本和参考 SVG 的 Base64 直通及 HTTP 响应耗时。演示文稿 ZIP 解压完成后，profile 还会使用本次真实 PPTX 中所有已解压 ZIP 成员数据，对比原始 CRC32、Slicing-by-4、Slicing-by-8 和 Loop Unrolling-by-8；每种算法执行三轮、按耗时中位数输出。该基准仅用于诊断，不参与 ZIP 校验，也不计入 startup.total；生产 ZIP 校验使用 Slicing-by-8，profile 中的 baseline 保留原始逐字节算法作为对照。WSH 的 `http.dotnet.compile`、`http.com.manifest`、`http.com.activation` 与 `http.tcp.bind` 分别记录 `.NET 4.x` 编译/缓存命中、清单与组件校验、Reg-Free COM 激活和 `TcpListener` 端口绑定阶段；PowerShell 子进程相关阶段不再存在。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
+Node 和两个原生宿主均支持 --assets <目录>、--port <端口>（0 自动选端口）、--no-browser、--no-open、--check、--sync-notes、--profile。添加 --profile（或设置 FACI_PROFILE=1）可输出统一的启动阶段耗时；Node 输出浏览器 bundle 构建、PPTX 读取/ZIP 解压/XML 几何解析、备注同步及 HTTP 就绪耗时，JXA/WSH 额外在首次请求时报告内嵌 HTML 和浏览器脚本 的 Base64 直通及 HTTP 响应耗时。演示文稿 ZIP 解压完成后，profile 还会使用本次真实 PPTX 中所有已解压 ZIP 成员数据，对比原始 CRC32、Slicing-by-4、Slicing-by-8 和 Loop Unrolling-by-8；每种算法执行三轮、按耗时中位数输出。该基准仅用于诊断，不参与 ZIP 校验，也不计入 startup.total；生产 ZIP 校验使用 Slicing-by-8，profile 中的 baseline 保留原始逐字节算法作为对照。WSH 的 `http.dotnet.compile`、`http.com.manifest`、`http.com.activation` 与 `http.tcp.bind` 分别记录 `.NET 4.x` 编译/缓存命中、清单与组件校验、Reg-Free COM 激活和 `TcpListener` 端口绑定阶段；PowerShell 子进程相关阶段不再存在。默认只监听 127.0.0.1:8888；Node 使用根目录 assets，JXA 和 WSH 均直接使用脚本所在目录。Node 仅作为开发宿主，运行 node src/hosts/node.ts；不参与原生发布脚本运行。从旧 src/assets 迁移时，将本地工程数据手工移到根目录 assets；两个原生脚本均默认读取其所在目录；可用 --assets 指定其他工程数据目录。
 
 ### 浏览器与宿主生命周期
 
@@ -68,15 +75,15 @@ macOS JXA 通过 ObjC.bindFunction 直接调用系统 socket，不启动 HTTP �
 
 ### 分层
 
-- src/hosts: node.ts, jxa.ts, wsh.ts
+- src/hosts: node.ts, jxa.ts, wsh.ts, browser.ts
 - src/ports: 文件、XML、HTTP 数据接口
 - src/adapters: Node、Cocoa、ActiveX 文件及网络适配器（仅各宿主特有的代码）
 - src/core: FACInotFancy 专有业务逻辑（PPTX、HTTP 路由、CAD 数据、频谱、场景、备注、宿主启动及页面会话管理）
-- src/shared: 公共数据类型、几何、二进制、精确整数、ZIP/DEFLATE 与 HTTP 协议工具；browser/ 存放仅在浏览器执行的 CAD 渲染、UI、GIF 和页面心跳。
+- src/shared: 公共数据类型、几何、二进制、ZIP/DEFLATE 与 HTTP 协议工具；browser/ 存放仅在浏览器执行的 CAD 渲染、UI、GIF 和页面心跳。
 
 依赖方向：Core 和浏览器均可复用 Shared 基础模块；Shared 基础模块不反向依赖 Core 或 browser/。平台 API 仍仅由 hosts/、adapters/ 提供。
 
-所有宿主使用同一个 TypeScript 几何核心；不用浮点近似代替原先 BigInt 的精确比例四舍六入五成双。ZIP 支持普通单磁盘 ZIP 的 stored/DEFLATE，生产 CRC32 使用 Slicing-by-8（IEEE CRC-32），保持 ZIP 标准校验值和长度语义，拒绝加密、ZIP64 和超出大小限制的成员。浏览器仍负责 WebGL 绘制（WSH 本身没有 WebGL）。
+所有宿主使用同一个 TypeScript 几何核心。ZIP 支持普通单磁盘 ZIP 的 stored/DEFLATE，生产 CRC32 使用 Slicing-by-8（IEEE CRC-32），保持 ZIP 标准校验值和长度语义，拒绝加密、ZIP64 和超出大小限制的成员。浏览器仍负责 WebGL 绘制（WSH 本身没有 WebGL）。
 
 ### 数据目录与输入约束
 
@@ -85,8 +92,14 @@ assets/
 ├── luoD.pptx              # 两页分别从母版或版式继承一张底图
 ├── luoD.json              # 可选：同名场景文件，首次保存时自动创建
 ├── luoD.csv               # 自动增量登记有效测试数据和手工备注
-├── PSD_base.svg           # 右侧 PSD 参考底图
-└── 1-3-Octave_base.svg    # 右侧倍频程参考底图
+├── BODYv2/
+│   ├── psd_base.svg
+│   ├── psd_base.json
+│   ├── 1-3-Octave_base.svg
+│   ├── 1-3-Octave_base.json
+│   ├── BODYv2_20261222120000_+X_PSD.svg
+│   └── BODYv2_20261222120000_+X_1-3-Octave.svg
+└── 1C/                    # 另一个测量目录，同样包含四份参考文件
 ```
 
 实际 PPTX 与 SVG 尚未提交到仓库，自动化测试使用临时样本。
@@ -135,9 +148,13 @@ assets/
 浏览器标签使用 PPTX 文件名但**不显示末尾 .pptx 后缀**，例如 `luoD.pptx` 显示为 `luoD`；其他带点字符的文件名部分保持不变。
 
 
-## 曲线标记
+## 测量目录、底图校验与曲线标记
 
-给两张参考底图分别配上同名标定文件 `PSD_base.json` 和 `1-3-Octave_base.json`。Node 从工程目录读取，JXA 和 WSH 在构建时从 `assets/` 内嵌。标定文件缺失或无效时，该图仍可展示，已保存的标记会保留在场景数据中，但暂不显示。
+1. 启动时只显示 CAD，右侧两栏留空。首次选中测量曲线时，从该曲线所在目录读取上面列出的四份参考文件。文件名忽略大小写，缺失、重名或格式无效都会提示。底图、标定和两张测量图全部准备成功后一起显示。不会回退到工程根目录。
+2. 当前图上已有该目录的曲线时，继续加入同目录曲线直接复用底图，不再读取或校验四份文件。若中途修改了这些文件，请先关闭全部曲线再载入。
+3. 添加当前图上尚未出现的目录时，分别对四份文件的原始字节计算 SHA-256。任一文件不一致就拒绝整对曲线，提示目录及差异文件，保留当前显示。换行、BOM、空格的变化也会改变结果，建议复制同一套参考文件。
+4. 关闭某目录最后一条曲线后，该目录下次加入时会重新校验。只要还有曲线，当前底图保持不变。关闭全部曲线后释放底图、标定、标记层及 Blob URL，下次允许使用另一套底图。
+5. 恢复场景时，以目标场景首条曲线建立新基准，每个不同目录只校验一次。全部通过才切换场景。哈希只保存在内存，场景 JSON 仍使用原来的六个字段，无法判断所有目录是否在保存后同时更换过底图。
 
 - 悬停测量曲线预览 `Y值@X值单位`，例如 `6.25@12.5Hz`。单击曲线固定白底标记，单击标签或底部圆点删除该标记。
 - 每个图层单独判断命中，以离指针最近的曲线为准。交点处优先选择最上层。底图参考线没有图例，不能添加标记。
@@ -193,19 +210,19 @@ assets/
 
 场景视图不是屏幕像素坐标：相机目标点与图纸中心的偏移、相机相对目标点的位置向量均按图片边界的最大跨度归一化；另保存相机四元数、up 向量和相对于初始适配比例的缩放倍数。因此窗口大小、DPI、浏览器缩放和左右分栏比例变化时，平移、旋转/倾斜和缩放仍能按图纸比例恢复。Fab/Subfab 共用相机变换，只保存一份联动视图。
 
-场景 API 由本地 Typescript 服务提供，服务端校验路径、文件后缀、样式值、向量和场景名称，并使用 revision 乐观并发检查及同目录临时文件 + 原子替换写入。场景操作不会修改 PPTX、CSV 和 SVG 文件。
+HTML 与本地 TypeScript 服务共用场景逻辑，校验路径、文件后缀、样式值、向量和场景名称，并使用 revision 检测并发修改。场景操作不会修改 PPTX、CSV 和 SVG 文件。
 
 ## 页面可调分割
 
 左侧 CAD 与右侧 SVG 之间的**竖向分割条**可拖动，两侧容器实时改变大小；右侧两幅 SVG 中间的**横向分割条**也可拖动，调整上下区域高度。均支持键盘方向键微调。
 
-右侧默认 SVG 仍为 `PSD_base.svg` 与 `1-3-Octave_base.svg`，保留原图长宽比和中心对齐。初始左右水平分隔线同高度（1:1）。**右侧上下图片独立计算最大缩放**，用 `min(容器宽度, 容器高度 / SVG宽高比)` 获取每栏允许的最大图片宽度；若高度成为限制条件，以高度为准，反之以宽度为准。叠加 SVG 也参与本栏限幅，确保显示完整、不产生横向滚动条。
+右侧两张底图按需载入后，保留原图长宽比和中心对齐。初始左右水平分隔线同高度（1:1）。**右侧上下图片独立计算最大缩放**，用 `min(容器宽度, 容器高度 / SVG宽高比)` 获取每栏允许的最大图片宽度；若高度成为限制条件，以高度为准，反之以宽度为准。叠加 SVG 也参与本栏限幅，确保显示完整、不产生横向滚动条。
 
 右侧浮动 legend 中的每条记录均保持 **14px 粗体、左对齐**；右键菜单的一级选项（“颜色”、“关闭”）也以统一宽度左对齐，不修改二级颜色列表的纵向排列。
 
 ## SVG 只读与内存改色
 
-`/viewer/assets/` 仅用于**读取原始 SVG**；动态颜色只存在于浏览器当前页面的 Blob 图片中，关闭项目或重载页面后不会写回本地 SVG。为避免多次读取和重复解析，原始 SVG 文本按 URL 缓存在本页内存中；更换颜色、线型或线宽均从同一原始文本重新生成成对 SVG，并释放被替换的 Blob URL。优先识别有曲线/series/trace 等标记的带描边图元；无标记时仅尝试开放多段 path 或 polyline，排除已标识的轴、网格、图例和定义节点；支持常见直接属性、内联 CSS、CSS 类及继承描边。PSD 无法识别曲线时保留旧版仅改色回退；倍频程对全部可见线和点独立改色（含 CSS 填充与引用点符号），线型只针对曲线/线条；倍频程线宽调整同时按选定线宽 / 原始数据线宽中位数（无有效原始宽度则为 1）的倍数放大或缩小各点，围绕点自身中心缩放，保留坐标与引用定义，初始线宽恢复原始点大小。真实 SVG 的曲线标记和复杂 CSS 仍需视觉验证。CI 新增真实 Chromium/WebGL 合成图纸测试，检查两层多长方体、多平面矩形与圆形的俯视和旋转实际边界像素，以及倍频程三类测点大小、中心与恢复行为。`svg_styling.ts` 和服务端 `/viewer/cad-svg-style` 写入路由保持删除。
+HTTP 模式经 `/viewer/assets/` 读取测量 SVG、CSV，经 `/viewer/reference/` 读取指定目录的四份参考文件。HTML 直接读取授权目录；动态颜色只存在于浏览器当前页面的 Blob 图片中，关闭项目或重载页面后不会写回本地 SVG。为避免多次读取和重复解析，原始 SVG 文本按 URL 缓存在本页内存中；更换颜色、线型或线宽均从同一原始文本重新生成成对 SVG，并释放被替换的 Blob URL。优先识别有曲线/series/trace 等标记的带描边图元；无标记时仅尝试开放多段 path 或 polyline，排除已标识的轴、网格、图例和定义节点；支持常见直接属性、内联 CSS、CSS 类及继承描边。PSD 无法识别曲线时保留旧版仅改色回退；倍频程对全部可见线和点独立改色（含 CSS 填充与引用点符号），线型只针对曲线/线条；倍频程线宽调整同时按选定线宽 / 原始数据线宽中位数（无有效原始宽度则为 1）的倍数放大或缩小各点，围绕点自身中心缩放，保留坐标与引用定义，初始线宽恢复原始点大小。真实 SVG 的曲线标记和复杂 CSS 仍需视觉验证。CI 新增真实 Chromium/WebGL 合成图纸测试，检查两层多长方体、多平面矩形与圆形的俯视和旋转实际边界像素，以及倍频程三类测点大小、中心与恢复行为。`svg_styling.ts` 和服务端 `/viewer/cad-svg-style` 写入路由保持删除。
 
 ## CSV 下载
 
@@ -226,6 +243,8 @@ CSV 附加保险：精确时间匹配的 CSV 全部保留；提前不足60秒的
 | `src/core/pptx_spatial.ts` | PPTX DrawingML 图元、图片及空间坐标解析 |
 | `src/core/cad_service.ts`（校验由 PPTX 解析和共享几何模块负责） | CAD 数据组织与几何校验 |
 | `src/core/cad_svg_catalog.ts` | 测点、时间、方向与 SVG / CSV 匹配 |
+| `src/hosts/browser.ts`、`src/adapters/browser-fs.ts` | 独立 HTML、目录索引与文件读写 |
+| `src/shared/browser/reference_manager.ts` | 参考文件按需加载、比对及释放 |
 | `src/shared/browser/cad_viewer.ts` | Three.js 交互、图表叠加与场景恢复 |
 | `src/shared/cad_geometry.ts`、`src/shared/browser/cad_ui.ts` | 几何、交互和 SVG 样式辅助逻辑 |
 | `src/shared/browser/svg_markers.ts`、`src/shared/svg_calibration.ts` | 曲线拾取、SVG 标记与数据坐标双向换算 |

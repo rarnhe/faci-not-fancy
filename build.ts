@@ -58,24 +58,28 @@ function embedBase64(name:string,value:string|Uint8Array){
  for(let i=0;i<encoded.length;i+=4096)chunks.push(JSON.stringify(encoded.slice(i,i+4096)));
  return 'var '+name+'=[\n'+chunks.join(',\n')+'\n].join("");\n';
 }
-export async function buildRelease(options:{referenceAssets?:string;outputDir?:string}={}){
- const DIST=options.outputDir??join(ROOT,'dist'),referenceAssets=options.referenceAssets??join(ROOT,'assets');
+export async function buildRelease(options:{outputDir?:string}={}){
+ const DIST=options.outputDir??join(ROOT,'dist');
  const resources=await buildBrowserResources();
  const html=await readFile(join(ROOT,'assets/index.html'));
  if(!html.length||html.length>2*1024*1024)throw Error('Invalid embedded index.html size');
- // Reference SVGs are optional engineering templates, not tracked fixtures.
- // An empty payload means unavailable: native hosts must never fall back to disk.
- const reference=async(name:string)=>{
-  try{const data=await readFile(join(referenceAssets,name));if(!data.length||data.length>128*1024*1024)throw Error('Invalid reference SVG size: '+name);return data;}
-  catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;console.warn('Embedded reference unavailable: '+name+' (missing at build time)');return Buffer.alloc(0);}
- };
- const psd=await reference('PSD_base.svg'),octave=await reference('1-3-Octave_base.svg');
- const psdJson=await reference('PSD_base.json'),octaveJson=await reference('1-3-Octave_base.json');
  await mkdir(DIST,{recursive:true});
  const common={absWorkingDir:ROOT,bundle:true,platform:'neutral' as const,format:'iife' as const,mainFields:['module','main'],legalComments:'inline' as const};
  // Both native scripts share exactly the same original resource bytes.
- const payload=embedBase64('faciBrowserBase64',resources.script)+embedBase64('faciHtmlBase64',html)+embedBase64('faciPsdBase64',psd)+embedBase64('faciOctaveBase64',octave)+embedBase64('faciPsdJsonBase64',psdJson)+embedBase64('faciOctaveJsonBase64',octaveJson);
- const define={__FACI_BROWSER__:'faciBrowserBase64',__FACI_HTML__:'faciHtmlBase64',__FACI_PSD__:'faciPsdBase64',__FACI_OCTAVE__:'faciOctaveBase64',__FACI_PSD_JSON__:'faciPsdJsonBase64',__FACI_OCTAVE_JSON__:'faciOctaveJsonBase64'};
+ const payload=embedBase64('faciBrowserBase64',resources.script)+embedBase64('faciHtmlBase64',html);
+ const define={__FACI_BROWSER__:'faciBrowserBase64',__FACI_HTML__:'faciHtmlBase64'};
+ // Link the local adapter instead of the HTTP client. No external module imports on file://.
+ const local=await build({absWorkingDir:ROOT,entryPoints:['src/shared/browser/cad_viewer.ts'],
+  bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',minify:true,legalComments:'inline',
+  supported:{'inline-script':true},
+  plugins:[{name:'local-viewer',setup(api){
+   api.onResolve({filter:/^\.\/http_viewer\.ts$/},()=>({path:join(ROOT,'src/hosts/browser.ts')}));
+  }}]});
+ const tag='<script type="module" src="./cad_viewer.js"></script>';
+ const template=html.toString('utf8');
+ if(!template.includes(tag))throw Error('Missing viewer script in HTML');
+ const standalone=template.replace(tag,()=>'<script type="module">'+local.outputFiles[0].text+'\n</script>');
+ await writeFile(join(DIST,'FACInotFancy.html'),standalone);
  const jxaPath=join(DIST,'FACInotFancy_osascript.js');
  await build({...common,entryPoints:['src/hosts/jxa.ts'],outfile:jxaPath,target:'es2020',globalName:'FaciJxa',define,
   banner:{js:payload},footer:{js:'function run(argv) { return FaciJxa.run(argv); }'}});

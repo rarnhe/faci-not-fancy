@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,existsSync,writeFileSync,readFileSync,rmSync,readdirSync,statSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {PSD_FIXTURE,OCTAVE_FIXTURE,buildEmbeddedFixture} from './embedded_fixture.ts';
+import {PSD_FIXTURE,OCTAVE_FIXTURE} from './embedded_fixture.ts';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {buildRelease,validateClassicJScript,lowerClassicJScript} from '../build.ts';
 import {WSH_HTTP_CSHARP_SOURCE,buildWshHttpIlSource,buildWshHttpManifest} from '../src/adapters/activex-http-source.ts';
 const ROOT=fileURLToPath(new URL('../',import.meta.url)),DIST=join(ROOT,'dist');
 export const OUTPUTS=['FACInotFancy_osascript.js','FACInotFancy_cscript.js'];
-test('only two JS scripts are built; src/native is removed and optional external files/user assets are preserved',async()=>{
+test('two JS scripts and one standalone HTML are built; src/native is removed and optional external files/user assets are preserved',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-release-')),out=join(root,'dist'),legacyAssets=join(out,'assets');
  mkdirSync(legacyAssets,{recursive:true});
  const marker=mkdtempSync(join(legacyAssets,'preserve-')),source=mkdtempSync(join(ROOT,'assets','private-'));
@@ -25,7 +25,7 @@ test('only two JS scripts are built; src/native is removed and optional external
   assert.equal(readFileSync(join(out,'drawing.csv'),'utf8'),'local note');
   assert.equal(readFileSync(join(marker,'scene.json'),'utf8'),'{"local":true}');
   assert.equal(existsSync(join(out,'assets',source.split(/[\\/]/).pop()!)),false);
-  assert.deepEqual(readdirSync(out).sort(),['assets','drawing.csv','WshHttpServer.dll','WshHttpServer.manifest',...OUTPUTS].sort());
+  assert.deepEqual(readdirSync(out).sort(),['assets','drawing.csv','WshHttpServer.dll','WshHttpServer.manifest','FACInotFancy.html',...OUTPUTS].sort());
   assert.equal(readFileSync(join(out,'WshHttpServer.dll'),'utf8'),'keep while in use');
   assert.equal(readFileSync(join(out,'WshHttpServer.manifest'),'utf8'),'keep while in use');
   assert.deepEqual(readdirSync(legacyAssets),[marker.split(/[\\/]/).pop()]);
@@ -71,24 +71,21 @@ function payload(code:string,name:string){
  assert.ok(match,'missing embedded payload '+name);
  return Buffer.from(JSON.parse('['+match[1]+']').join(''),'base64');
 }
-test('Both native scripts embed exact HTML and both SVG byte streams, never copies measurement data',async()=>{
+test('Both native scripts embed exact HTML without reference files, never copies measurement data',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-embedded-build-'));
  try{
-  await buildEmbeddedFixture(join(root,'output'));
+  await buildRelease({outputDir:join(root,'output')});
   for(const file of OUTPUTS){
    const code=readFileSync(join(root,'output',file),'utf8');
    if(file.includes('cscript'))validateClassicJScript(code);
    assert.deepEqual(payload(code,'faciHtmlBase64'),readFileSync(join(ROOT,'assets','index.html')));
-   assert.deepEqual(payload(code,'faciPsdBase64'),PSD_FIXTURE);
-   assert.deepEqual(payload(code,'faciOctaveBase64'),OCTAVE_FIXTURE);
+   assert.doesNotMatch(code,/faci(Psd|Octave)(Json)?Base64/);
   }
-  assert.deepEqual(readdirSync(join(root,'output')).sort(),[...OUTPUTS].sort());
-  await buildRelease({referenceAssets:root,outputDir:join(root,'missing')});
-  for(const file of OUTPUTS){
-   const empty=readFileSync(join(root,'missing',file),'utf8');
-   assert.equal(payload(empty,'faciPsdBase64').length,0);
-   assert.equal(payload(empty,'faciOctaveBase64').length,0);
-  }
+  assert.deepEqual(readdirSync(join(root,'output')).sort(),['FACInotFancy.html',...OUTPUTS].sort());
+  const html=readFileSync(join(root,'output','FACInotFancy.html'),'utf8');
+  assert.doesNotMatch(html,/<script[^>]+src=|page-lifecycle|faciHtmlBase64|127\.0\.0\.1:8888/);
+  assert.match(html,/showDirectoryPicker/);
+  for(const file of [PSD_FIXTURE,OCTAVE_FIXTURE])assert.ok(!html.includes(file.toString('base64')));
  }finally{rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
 });
 
@@ -99,7 +96,7 @@ test('JXA host links Foundation XML rather than bundling xmldom; measure isolate
  const bundle=async(contents:string)=>build({
   absWorkingDir:ROOT,stdin:{contents,resolveDir:join(ROOT,'src','hosts'),sourcefile:'jxa.ts',loader:'ts'},
   bundle:true,platform:'neutral',format:'iife',mainFields:['module','main'],legalComments:'inline',target:'es2020',globalName:'FaciJxa',write:false,metafile:true,
-  define:{__FACI_BROWSER__:'faciBrowserBase64',__FACI_HTML__:'faciHtmlBase64',__FACI_PSD__:'faciPsdBase64',__FACI_OCTAVE__:'faciOctaveBase64'}
+  define:{__FACI_BROWSER__:'faciBrowserBase64',__FACI_HTML__:'faciHtmlBase64'}
  });
  const before=await bundle(old),after=await bundle(entry);
  assert.ok(Object.keys(before.metafile.inputs).some(p=>p.includes('@xmldom/xmldom')));

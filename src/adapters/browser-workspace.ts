@@ -1,0 +1,105 @@
+import type {Directory} from './browser-fs.ts';
+const mode = {mode: 'readwrite'} as const;
+async function remember(dir?: Directory): Promise<Directory | undefined> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open('FACInotFancy', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('projects');
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+  try {
+    return await new Promise<Directory | undefined>((resolve, reject) => {
+      const tx = db.transaction('projects', dir ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('projects'),
+        key = location.pathname;
+      const req = dir ? store.put(dir, key) : store.get(key);
+      tx.oncomplete = () => resolve(dir ?? req.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+export async function openWorkspace(): Promise<Directory> {
+  const picker = (window as Window & {showDirectoryPicker?: (options: object) => Promise<Directory>})
+    .showDirectoryPicker;
+  const button = document.createElement('button');
+  button.id = 'open-project';
+  button.className = 'scene-trigger';
+  button.style.cssText = 'width:auto;max-width:none;padding:0 12px;white-space:nowrap;font-size:14px';
+  button.textContent = '打开工程目录';
+  const toolbar = document.getElementById('cad-toolbar')!;
+  const triggers = ['scene-list-trigger', 'scene-save-trigger'].map(
+    (id) => document.getElementById(id) as HTMLButtonElement,
+  );
+  for (const trigger of triggers) trigger.disabled = true;
+  toolbar.prepend(button);
+  const note = document.createElement('div');
+  note.setAttribute('role', 'status');
+  note.style.cssText =
+    'position:fixed;bottom:12px;left:12px;z-index:90;background:white;color:#913617;padding:8px;border-radius:6px';
+  note.hidden = true;
+  document.body.append(note);
+  const warn = (s: string) => {
+    note.hidden = false;
+    note.textContent = s;
+  };
+  if (!picker) {
+    button.disabled = true;
+    warn('请使用支持目录读写的桌面版 Chrome 或 Edge。');
+    return new Promise(() => {});
+  }
+  button.disabled = true;
+  const previous = await remember().catch(() => undefined);
+  button.disabled = false;
+  const resume = button.cloneNode(true) as HTMLButtonElement;
+  resume.id = 'resume-project';
+  return new Promise((resolve) => {
+    let opened = false;
+    const use = async (dir: Directory, save: boolean) => {
+      if (save) await remember(dir).catch(() => warn('无法记住目录，下次请重新选择。'));
+      resume.remove();
+      button.textContent = '切换工程';
+      if (opened) {
+        // Reload only after confirming that the new directory was persisted.
+        if (
+          await remember()
+            .then((d) => d?.isSameEntry(dir))
+            .catch(() => false)
+        )
+          location.reload();
+        else warn('无法记住新目录，请刷新后重新选择。');
+        return;
+      }
+      for (const trigger of triggers) trigger.disabled = false;
+      opened = true;
+      resolve(dir);
+    };
+    function action(fn: () => Promise<void>) {
+      button.disabled = resume.disabled = true;
+      note.hidden = true;
+      fn()
+        .catch((e) => {
+          if (e.name !== 'AbortError') warn(String(e));
+        })
+        .finally(() => {
+          button.disabled = resume.disabled = false;
+        });
+    }
+    button.onclick = () => action(async () => use(await picker.call(window, {...mode, id: 'FACInotFancy'}), true));
+    if (previous)
+      action(async () => {
+        if ((await previous.queryPermission(mode)) === 'granted') {
+          await use(previous, false);
+        } else {
+          resume.textContent = '恢复授权 · ' + previous.name;
+          toolbar.prepend(resume);
+          resume.onclick = () =>
+            action(async () => {
+              if ((await previous.requestPermission(mode)) === 'granted') await use(previous, false);
+              else warn('未授予读写权限，请重新选择工程。');
+            });
+        }
+      });
+  });
+}

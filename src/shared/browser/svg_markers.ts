@@ -130,6 +130,7 @@ export function installMarkerOverlay(type:ChartType,cal:SvgCalibration,image:HTM
     const hit=pickCurve(event.clientX,event.clientY);
     return hit?{...hit,point,data}:null;
   }
+  const controller=new AbortController(),options={signal:controller.signal};
   frame.addEventListener('pointermove',event=>{
     if((event.target as Element).closest('.calibration-marker'))return hideHover();
     const hit=readPoint(event);
@@ -137,12 +138,12 @@ export function installMarkerOverlay(type:ChartType,cal:SvgCalibration,image:HTM
     hover.anchor.style.visibility='visible';
     hover.anchor.style.color=hit.color;
     hover.place(hit.point,hit.data,cal.axes.x.unit);
-  });
-  frame.addEventListener('pointerleave',hideHover);
+  },options);
+  frame.addEventListener('pointerleave',hideHover,options);
   // Chromium rounds click coordinates to integer CSS pixels. Keep the
   // matching pointer release so a log-axis value agrees with the hover text.
   let release:PointerEvent|null=null;
-  frame.addEventListener('pointerup',event=>{release=event;});
+  frame.addEventListener('pointerup',event=>{release=event;},options);
   frame.addEventListener('click',event=>{
     if(event.button!==0)return;
     const pointer=release;
@@ -155,9 +156,9 @@ export function installMarkerOverlay(type:ChartType,cal:SvgCalibration,image:HTM
     hit.entry.overlay.marker.push(marker);
     addMarker(hit.key,hit.entry,marker);
     onChange();
-  });
+  },options);
   hideHover();
   // Reference metadata can arrive after the user has restored a scene.
   for(const key of entries.keys())sync(key);
-  return {resize,sync};
+  return {resize,sync,dispose(){controller.abort();surface.remove();}};
 }
