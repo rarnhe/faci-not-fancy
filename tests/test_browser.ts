@@ -246,6 +246,11 @@ test('SVG date menu is shown once, stays stable while loading, and preserves asy
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
 });
 
+// Windows CI uses software WebGL. Keep the CSS viewport and real pointer input,
+// but reduce background CAD raster work in these longer SVG / filesystem tests.
+// The dedicated WebGL and animated texture tests above still run at full resolution.
+const chartDisplay={deviceScaleFactor:process.platform==='win32'?0.25:1};
+
 test('SVG markers follow the picked legend across zoom, recoloring, removal and scene reload',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-markers-'));
  prepare(root);
@@ -270,7 +275,7 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
   await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const addr=server.address();assert.ok(addr&&typeof addr!=='string');
   const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   try{
-   const page=await browser.newPage({viewport:{width:1400,height:900}}),errors:string[]=[];
+   const page=await browser.newPage({...chartDisplay,viewport:{width:1400,height:900}}),errors:string[]=[];
    page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
    await page.waitForFunction(()=>document.title==='drawing');
@@ -476,7 +481,7 @@ test('references are lazy, checked once per active folder, and released with the
  try{
   await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
   const addr=server.address();assert.ok(addr&&typeof addr!=='string');
-  const page=await browser.newPage({viewport:{width:1400,height:900}});
+  const page=await browser.newPage({...chartDisplay,viewport:{width:1400,height:900}});
   const reads:string[]=[],messages:string[]=[];
   page.on('dialog',async d=>{messages.push(d.message());await d.accept();});
   page.on('request',r=>{if(r.url().includes('/viewer/reference/'))reads.push(r.url());});
@@ -552,7 +557,7 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
  prepareCharts(root);
  const browser=await launchCharts();
  try{
-  const page=await browser.newPage();
+  const page=await browser.newPage(chartDisplay);
   const issues:string[]=[];
   page.on('request',r=>{if(/^https?:/.test(r.url()))issues.push(r.url());});
   page.on('pageerror',e=>issues.push(e.message));
@@ -594,7 +599,10 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
   await page.locator('#scene-save-trigger').click();
   await page.locator('#scene-name-input').fill('离线');
   await page.locator('#scene-save-confirm').click();
-  await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>document.getElementById('scene-save-backdrop')!.hidden ||
+   !!document.getElementById('scene-save-error')!.textContent);
+  assert.equal(await page.locator('#scene-save-error').textContent(),'');
+  assert.equal(await page.locator('#scene-save-backdrop').isHidden(),true);
   const read=()=>JSON.parse(readFileSync(join(root,'drawing.json'),'utf8'));
   assert.equal(read().scenes[0].name,'离线');
   await page.locator('#scene-list-trigger').click();
@@ -625,7 +633,7 @@ test('Chromium directory handles write both sidecars and reopen via IndexedDB',a
  // to use real FileSystemDirectoryHandle streams without a system picker.
  const browser=await launchCharts();
  try{
-  const page=await browser.newPage();
+  const page=await browser.newPage(chartDisplay);
   const html=readFileSync(new URL('../dist/FACInotFancy.html',import.meta.url));
   await page.route('https://project.test/**',route=>route.fulfill({contentType:'text/html',body:html}));
   await page.addInitScript(bytes=>{
