@@ -18,17 +18,22 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#fff}
 #cad-fixed-divider{width:100%;height:8px;background:#c4d1da;pointer-events:none;user-select:none}
 .cad-layer{position:relative;min-width:0;min-height:0;overflow:hidden;background:#fff}
 .cad-layer canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
-#cad-toolbar{position:absolute;top:10px;left:12px;right:auto;width:max-content;z-index:5;
-  display:flex;align-items:center;gap:6px;max-width:calc(100% - 72px);pointer-events:none}
-.scene-trigger{display:flex;align-items:center;justify-content:center;flex:none;width:36px;height:36px;
-  max-width:36px;padding:0;color:#111;background:#fff;border:1px solid #bfc8cf;
-  border-radius:8px;font:18px/1 "Segoe UI","Microsoft YaHei",sans-serif;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;pointer-events:auto}
+#cad-toolbar{--size:36px;position:absolute;top:10px;left:12px;right:12px;z-index:5;
+  display:grid;grid-template-columns:var(--size) var(--size) minmax(0,1fr) var(--size) var(--size);
+  gap:6px;pointer-events:none}
+.scene-trigger,.cad-operation{height:var(--size);color:#111;background:#fff;
+  border:1px solid #bfc8cf;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.scene-trigger{display:flex;align-items:center;justify-content:center;width:var(--size);padding:0;
+  font:18px/1 "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer;pointer-events:auto}
 .scene-trigger:hover,.scene-trigger:focus-visible{background:#eaf3fc;outline:2px solid #7bb8e1}
-.cad-operation{position:static;display:flex;align-items:center;min-width:0;width:max-content;max-width:calc(100% - 42px);
-  flex:0 1 auto;height:36px;color:#111;background:#fff;border:1px solid #bfc8cf;
-  border-radius:8px;padding:0 10px;pointer-events:none;font-size:14px;line-height:1;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#reset-view{grid-column:1;font-size:21px}
+#open-project{grid-column:2}
+.cad-operation{grid-column:3;justify-self:center;min-width:0;max-width:100%;padding:0 10px;
+  text-align:center;font-size:14px;line-height:calc(var(--size) - 2px)}
+#scene-list-trigger{grid-column:4}
+#scene-save-trigger{grid-column:5}
+#resume-project{position:absolute;top:calc(100% + 6px);left:0;display:block;
+  width:auto;max-width:100%;padding:0 10px;font-size:14px}
 #scene-tree-window{position:absolute;z-index:30;left:12px;top:56px;
   display:flex;flex-direction:column;width:min(320px,calc(100% - 24px));
   max-height:calc(100% - 68px);overflow:hidden;background:#fff;color:#111;
@@ -50,7 +55,6 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#fff}
 .scene-tree-item:hover,.scene-tree-item:focus-visible{background:#eaf3fc;outline:0}
 .scene-tree-item[aria-selected="true"]{background:#dcecf8;color:#174d73}
 #scene-tree-status{padding:0 10px 8px;color:#9b3b32;font-size:12px}
-#scene-save-trigger{position:absolute;z-index:15;top:10px;left:12px}
 #scene-save-backdrop{position:absolute;inset:0;z-index:50;display:flex;align-items:center;
   justify-content:center;padding:18px;background:#17212b55}
 .scene-save-dialog{width:min(360px,100%);padding:18px;background:#fff;color:#111;
@@ -71,10 +75,6 @@ html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#fff}
   border-radius:8px;padding:5px 9px;font-size:12px;line-height:1.5;
   overflow-wrap:anywhere;pointer-events:none}
 .cad-selection:empty{display:none}
-#reset-view{position:absolute;top:10px;right:12px;z-index:5;width:36px;height:36px;
-  border:1px solid #bfc8cf;background:#fff;color:#111;border-radius:8px;
-  font-size:14px;line-height:1;cursor:pointer}
-#reset-view:hover,#reset-view:focus-visible{background:#c9e3f3;outline:2px solid #7bb8e1}
 .cad-context-menu{position:absolute;z-index:9;width:max-content;max-width:calc(100% - 8px);
   padding:2px;background:#fff;border:1px solid #aab6c0;box-shadow:0 5px 17px #0002;
   border-radius:6px;color:#111;font-size:13px}
@@ -147,13 +147,9 @@ body.dragging-divider.vertical{cursor:row-resize}
 @media(max-width:750px){
  #layout{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,55%) minmax(0,45%)}
  #main-splitter{display:none}
- #cad-toolbar{top:6px;left:6px;right:auto;width:max-content;max-width:calc(100% - 72px)}
- .scene-trigger{width:36px;height:36px;font-size:18px}
- .cad-operation{font-size:14px}
+ #cad-toolbar{top:6px;left:6px;right:6px}
  #scene-tree-window{left:6px;top:48px;max-height:calc(100% - 54px)}
- #scene-save-trigger{top:6px;left:6px}
  .cad-selection{bottom:6px;left:6px;font-size:11px}
- #reset-view{top:6px;right:6px}
 }
 .calibration-overlay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;
   overflow:visible;pointer-events:none;user-select:none;font:12px/1.35 "Segoe UI","Microsoft YaHei",sans-serif}
@@ -170,12 +166,13 @@ body.dragging-divider.vertical{cursor:row-resize}
 <div id="layout">
   <section id="cad-pane" aria-label="Fab 与 Subfab 联动 CAD">
     <div id="workbook-reload-warning" role="status" hidden></div>
-    <button type="button" id="reset-view" title="恢复平面俯视（保持当前缩放与平移）" aria-label="恢复平面俯视">↺</button>
     <div id="cad-layers">
       <div class="cad-layer" id="fab-stage" aria-label="Fab CAD">
         <div id="cad-toolbar">
+          <button type="button" id="reset-view" class="scene-trigger" title="恢复平面俯视（保持当前缩放与平移）" aria-label="恢复平面俯视">↺</button>
+          <div class="cad-operation" id="cad-operation-label" aria-live="polite">滚轮缩放·右键拖动平移·左键拖动旋转</div>
           <button type="button" id="scene-list-trigger" class="scene-trigger" aria-label="打开场景列表" title="打开场景列表">★</button>
-          <div class="cad-operation" id="cad-operation-label">滚轮缩放·右键拖动平移·左键拖动旋转</div>
+          <button type="button" id="scene-save-trigger" class="scene-trigger" aria-label="保存场景" title="保存场景">☆</button>
         </div>
         <div id="fab-selected-info" class="cad-selection" aria-live="polite"></div>
       </div>
@@ -198,7 +195,6 @@ body.dragging-divider.vertical{cursor:row-resize}
   </section>
   <div id="main-splitter" class="splitter" role="separator" aria-label="拖动调整 CAD 与 SVG 区域宽度" aria-orientation="vertical" tabindex="0"></div>
   <aside id="reference-pane" aria-label="PSD 与倍频程 SVG">
-    <button type="button" id="scene-save-trigger" class="scene-trigger" aria-label="保存场景" title="保存场景">☆</button>
     <div id="reference-frames">
       <div class="reference-frame" id="psd-frame">
         <img id="psd-reference" alt="PSD 参考底图">

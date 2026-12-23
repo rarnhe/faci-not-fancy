@@ -1,10 +1,29 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {chromium} from 'playwright';
+import {chromium,type Page} from 'playwright';
 import {mkdtempSync,rmSync,writeFileSync,renameSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createApplication} from '../src/hosts/node.ts';
+const instructions='滚轮缩放·右键拖动平移·左键拖动旋转';
+async function checkToolbar(page:Page,label:string,project?:string){
+ const {items,center,folder}=await page.evaluate(()=>{
+  const pane=document.getElementById('cad-pane')!.getBoundingClientRect();
+  const items=Array.from(document.querySelectorAll('#cad-toolbar > *'),el=>{
+   const {left,right,top,height}=el.getBoundingClientRect();
+   return {left,right,top,height,text:el.textContent};
+  });
+  const button=document.getElementById('open-project');
+  return {items,center:(pane.left+pane.right)/2,folder:button&&[button.title,button.getAttribute('aria-label')]};
+ });
+ assert.deepEqual(items.map(x=>x.text),project?['↺','📂',label,'★','☆']:['↺',label,'★','☆']);
+ assert.deepEqual(folder,project?[project,project]:null);
+ assert.ok(items.every((x,i)=>x.height===36&&x.top===items[0].top&&(!i||x.left>items[i-1].right)));
+ const middle=items[items.length-3];
+ assert.ok(Math.abs((middle.left+middle.right)/2-center)<0.1);
+ assert.ok(Math.abs((items[0].left+items[items.length-1].right)/2-center)<0.1);
+}
+
 test('Chromium WebGL blank CAD ignores root references',async()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-browser-'));const svg='<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="white"/><path d="M0 180 L140 15 L300 170" stroke="blue" fill="none"/></svg>';
  writeFileSync(join(root,'PSD_base.svg'),svg);writeFileSync(join(root,'1-3-Octave_base.svg'),svg);
@@ -281,6 +300,7 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://127.0.0.1:'+addr.port+'/viewer/index.html');
    await page.waitForFunction(()=>document.title==='drawing');
+   await checkToolbar(page,instructions);
    const references:string[]=[];
    page.on('request',req=>{if(req.url().includes('/viewer/reference/'))references.push(req.url());});
    assert.equal(await page.locator('.calibration-overlay').count(),0);
@@ -411,6 +431,7 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    await page.locator('#scene-list-trigger').click();
    await page.locator('.scene-tree-item').filter({hasText:'对比'}).click();
    await markers.nth(3).waitFor();
+   await checkToolbar(page,'对比');
    assert.equal(await lines.first().textContent(),'测点 X');
    assert.deepEqual(await colors(),[green,red,green,red]);
    await checkPosition();
@@ -594,6 +615,7 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
    };
   });
   await page.goto(new URL('../dist/FACInotFancy.html',import.meta.url).href);
+  await checkToolbar(page,instructions,'打开工程');
   await page.locator('#open-project').click();
   await page.waitForFunction(()=>document.title==='drawing');
   assert.match(readFileSync(join(root,'drawing.csv'),'utf8'),/Z_MACHINE/);
@@ -613,6 +635,7 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
   await page.locator('#scene-save-confirm').click();
   await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
   assert.equal(read().scenes[0].name,'离线改名');
+  await checkToolbar(page,'离线改名','切换工程');
   const doc=read();
   doc.scenes[0].overlays=['X','Y'].map(axis=>({
    key:JSON.stringify({folder:'Z_MACHINE',match:'Z_MACHINE',timestamp:DATE,axis}),
@@ -624,6 +647,8 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
   await page.locator('.scene-tree-item').click();
   await page.locator('.reference-log-line').nth(1).waitFor();
   assert.equal(await page.locator('.calibration-marker').count(),2);
+  await page.setViewportSize({width:360,height:760});
+  await checkToolbar(page,'离线改名','切换工程');
   assert.equal(await page.evaluate(()=>(window as any).picks),1);
   assert.deepEqual(issues,[]);
  }finally{await browser.close();rmSync(root,{recursive:true,force:true});}

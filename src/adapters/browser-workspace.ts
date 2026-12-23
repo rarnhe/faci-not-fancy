@@ -26,14 +26,18 @@ export async function openWorkspace(): Promise<Directory> {
   const button = document.createElement('button');
   button.id = 'open-project';
   button.className = 'scene-trigger';
-  button.style.cssText = 'width:auto;max-width:none;padding:0 12px;white-space:nowrap;font-size:14px';
-  button.textContent = '打开工程目录';
-  const toolbar = document.getElementById('cad-toolbar')!;
+  button.type = 'button';
+  button.textContent = '📂';
+  function projectLabel(label: string) {
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  }
+  projectLabel('打开工程');
   const triggers = ['scene-list-trigger', 'scene-save-trigger'].map(
     (id) => document.getElementById(id) as HTMLButtonElement,
   );
   for (const trigger of triggers) trigger.disabled = true;
-  toolbar.prepend(button);
+  document.getElementById('reset-view')!.after(button);
   const note = document.createElement('div');
   note.setAttribute('role', 'status');
   note.style.cssText =
@@ -52,14 +56,16 @@ export async function openWorkspace(): Promise<Directory> {
   button.disabled = true;
   const previous = await remember().catch(() => undefined);
   button.disabled = false;
-  const resume = button.cloneNode(true) as HTMLButtonElement;
+  const resume = document.createElement('button');
+  resume.type = 'button';
+  resume.className = 'scene-trigger';
   resume.id = 'resume-project';
   return new Promise((resolve) => {
     let opened = false;
     const use = async (dir: Directory, save: boolean) => {
       if (save) await remember(dir).catch(() => warn('无法记住目录，下次请重新选择。'));
       resume.remove();
-      button.textContent = '切换工程';
+      projectLabel('切换工程');
       if (opened) {
         // Reload only after confirming that the new directory was persisted.
         if (
@@ -93,7 +99,7 @@ export async function openWorkspace(): Promise<Directory> {
           await use(previous, false);
         } else {
           resume.textContent = '恢复授权 · ' + previous.name;
-          toolbar.prepend(resume);
+          button.after(resume);
           resume.onclick = () =>
             action(async () => {
               if ((await previous.requestPermission(mode)) === 'granted') await use(previous, false);
