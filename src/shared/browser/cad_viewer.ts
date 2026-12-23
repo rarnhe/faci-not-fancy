@@ -1445,7 +1445,7 @@ function showSceneMenu(event,scene) {
   };
   document.getElementById('scene-delete').onclick=()=>{
     hideSceneMenu();
-    if(window.confirm('删除场景「'+target.name+'」？此操作无法撤销。')) void persistScene('delete',target);
+    void persistScene('delete',target);
   };
 }
 

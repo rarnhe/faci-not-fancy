@@ -467,6 +467,18 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    const stored=()=>JSON.parse(readFileSync(join(root,'drawing.json'),'utf8')).scenes;
    await rows.first().click({button:'right'});
    assert.deepEqual(await sceneMenu.locator('button').allTextContents(),['置顶','重命名','删除']);
+   const menuSize=await sceneMenu.evaluate(el=>{
+    const zoom=Number(document.documentElement.style.zoom)||1;
+    const horizontal=(style:CSSStyleDeclaration)=>zoom*(parseFloat(style.paddingLeft)+parseFloat(style.paddingRight)+
+     parseFloat(style.borderLeftWidth)+parseFloat(style.borderRightWidth));
+    const widest=Math.max(...Array.from(el.querySelectorAll('button'),button=>{
+     const range=document.createRange();
+     range.selectNodeContents(button);
+     return range.getBoundingClientRect().width+horizontal(getComputedStyle(button));
+    }));
+    return {actual:el.getBoundingClientRect().width,expected:widest+horizontal(getComputedStyle(el))};
+   });
+   assert.ok(Math.abs(menuSize.actual-menuSize.expected)<1,JSON.stringify(menuSize));
    await page.keyboard.press('Escape');
    assert.ok(await sceneMenu.isHidden());
    assert.ok(await options.isVisible());
@@ -496,7 +508,7 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    assert.deepEqual(await rows.allTextContents(),['当前场景','改名后']);
    const retained=stored()[0];
    await rows.last().click({button:'right'});
-   page.once('dialog',d=>d.accept());
+   page.on('dialog',async d=>{errors.push('unexpected dialog: '+d.message());await d.dismiss();});
    await sceneMenu.getByText('删除').click();
    await rows.nth(1).waitFor({state:'detached'});
    assert.deepEqual(stored(),[retained]);
@@ -699,13 +711,9 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
   await row.filter({hasText:longName}).waitFor();
   assert.ok(await width()>initial);
   assert.ok(await toggle.evaluate(el=>el.scrollWidth<=el.clientWidth));
-  const before=read();
-  for(const accept of [false,true]){
-   await row.click({button:'right'});
-   page.once('dialog',d=>accept?d.accept():d.dismiss());
-   await page.locator('#scene-delete').click();
-   if(!accept)assert.deepEqual(read(),before);
-  }
+  page.on('dialog',async d=>{issues.push('unexpected dialog: '+d.message());await d.dismiss();});
+  await row.click({button:'right'});
+  await page.locator('#scene-delete').click();
   await page.locator('.scene-tree-empty').waitFor();
   assert.deepEqual(read(),{scenes:[]});
   assert.equal(await toggle.textContent(),instructions);
