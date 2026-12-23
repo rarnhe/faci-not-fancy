@@ -448,7 +448,13 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    assert.deepEqual(savedAgain.overlays[1],scene.overlays[1]);
 
    await save('第二项');
-   await page.locator('#cad-operation-label').click();
+   // Inspect during the click task itself, before any disk or HTTP read can complete.
+   const instant=await page.evaluate(()=>{
+    document.getElementById('cad-operation-label')!.click();
+    return Array.from(document.querySelectorAll('.scene-tree-item')).filter(el=>el.getClientRects().length)
+     .map(el=>[el.textContent,getComputedStyle(el,'::before').content]);
+   });
+   assert.deepEqual(instant,[['对比','none'],['第二项','none']]);
    const rows=page.locator('.scene-tree-item'),sceneMenu=page.locator('#scene-context-menu');
    const picker=page.locator('#cad-operation-label'),options=page.locator('#scene-options');
    await rows.nth(1).waitFor();
@@ -460,7 +466,7 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    assert.equal(header.y+header.height,list.y);
    const stored=()=>JSON.parse(readFileSync(join(root,'drawing.json'),'utf8')).scenes;
    await rows.first().click({button:'right'});
-   assert.deepEqual(await sceneMenu.locator('button').allTextContents(),['置顶','重命名']);
+   assert.deepEqual(await sceneMenu.locator('button').allTextContents(),['置顶','重命名','删除']);
    await page.keyboard.press('Escape');
    assert.ok(await sceneMenu.isHidden());
    assert.ok(await options.isVisible());
@@ -488,6 +494,12 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    await page.locator('#cad-operation-label').click();
    await rows.nth(1).waitFor();
    assert.deepEqual(await rows.allTextContents(),['当前场景','改名后']);
+   const retained=stored()[0];
+   await rows.last().click({button:'right'});
+   page.once('dialog',d=>d.accept());
+   await sceneMenu.getByText('删除').click();
+   await rows.nth(1).waitFor({state:'detached'});
+   assert.deepEqual(stored(),[retained]);
    assert.deepEqual(errors,[]);
   }finally{await browser.close();}
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
@@ -674,6 +686,31 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
   await page.locator('.scene-tree-item').waitFor();
   await page.locator('#reset-view').click();
   assert.ok(await page.locator('#scene-options').isHidden());
+  await page.setViewportSize({width:1400,height:850});
+  const width=()=>toggle.evaluate(el=>el.getBoundingClientRect().width);
+  const initial=await width();
+  const longName='测试机台的多个测点及三个轴向的振动频谱对比场景名称';
+  await toggle.click();
+  const row=page.locator('.scene-tree-item');
+  await row.click({button:'right'});
+  await page.locator('#scene-rename').click();
+  await page.locator('#scene-name-input').fill(longName);
+  await page.locator('#scene-save-confirm').click();
+  await row.filter({hasText:longName}).waitFor();
+  assert.ok(await width()>initial);
+  assert.ok(await toggle.evaluate(el=>el.scrollWidth<=el.clientWidth));
+  const before=read();
+  for(const accept of [false,true]){
+   await row.click({button:'right'});
+   page.once('dialog',d=>accept?d.accept():d.dismiss());
+   await page.locator('#scene-delete').click();
+   if(!accept)assert.deepEqual(read(),before);
+  }
+  await page.locator('.scene-tree-empty').waitFor();
+  assert.deepEqual(read(),{scenes:[]});
+  assert.equal(await toggle.textContent(),instructions);
+  assert.equal(await width(),initial);
+  assert.equal(await page.locator('.reference-log-line').count(),2);
   assert.equal(await page.evaluate(()=>(window as any).picks),1);
   assert.deepEqual(issues,[]);
  }finally{await browser.close();rmSync(root,{recursive:true,force:true});}

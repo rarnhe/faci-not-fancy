@@ -19,6 +19,7 @@ export const viewer: ViewerPort = {
       headers: {'X-CAD-Generation': String(generation)},
       cache: 'no-store',
     }),
+  sceneList: () => get('./scenes.json?list'),
   scenes: (mutation) => (mutation ? post('./scenes.json', mutation) : get('./scenes.json')),
   csv: (key) => get('./csv-files?key=' + encodeURIComponent(key)),
   asset: get,

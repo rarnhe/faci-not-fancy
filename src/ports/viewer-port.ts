@@ -4,6 +4,7 @@ export interface ViewerPort {
   layout(): Promise<Response>;
   status(): Promise<Response>;
   catalog(layer: number, index: number, generation: number): Promise<Response>;
+  sceneList(): Promise<Response>;
   scenes(mutation?: unknown): Promise<Response>;
   csv(key: string): Promise<Response>;
   asset(url: string): Promise<Response>;

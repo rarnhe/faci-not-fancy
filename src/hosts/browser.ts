@@ -3,7 +3,7 @@ import {openWorkspace} from '../adapters/browser-workspace.ts';
 import {BrowserFiles, bounded, listing} from '../adapters/browser-fs.ts';
 import {CadState} from '../core/cad_service.ts';
 import {catalog, csvFilesForKey, validName} from '../core/cad_svg_catalog.ts';
-import {sceneResponse, Conflict} from '../core/scene_store.ts';
+import {sceneList, sceneResponse, Conflict} from '../core/scene_store.ts';
 import {syncWorkspaceNotes} from '../core/notes_service.ts';
 import {notesPath, notesFor} from '../core/notes.ts';
 import {materializeBytes} from '../shared/binary.ts';
@@ -97,12 +97,14 @@ export const viewer: ViewerPort = {
       c.time_descriptions = notesFor(notes, c.folder, c.dates);
       return c;
     }),
+  sceneList: () =>
+    call(() => files.withText(current().replace(/\.pptx$/i, '.json'), () => sceneList(state)), false),
   scenes: (mutation) =>
     call(async () => {
       await files.scan();
       state.refresh();
       const name = current().replace(/\.pptx$/i, '.json');
-      await index();
+      if (!mutation || !(typeof mutation === 'object' && 'edit' in mutation)) await index();
       return files.withText(name, () => sceneResponse(state, mutation));
     }, mutation !== undefined),
   csv: (key) =>

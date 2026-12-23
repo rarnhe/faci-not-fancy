@@ -2,7 +2,7 @@ import {referenceFile} from '../shared/reference.ts';
 import type {PageLifecycle} from './lifecycle.ts';
 import {CadState,extname} from './cad_service.ts';
 import {catalog,validName,csvFilesForKey} from './cad_svg_catalog.ts';
-import {sceneResponse,Conflict} from './scene_store.ts';
+import {sceneList,sceneResponse,Conflict} from './scene_store.ts';
 import {annotateCatalog,refreshNotesSafely} from './notes_service.ts';
 import {utf8Text,type Bytes,type ByteView} from '../shared/binary.ts';
 import type {FilePort} from '../ports/file-port.ts';
@@ -92,7 +92,7 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
      payload=JSON.parse(utf8Text(req.body));
     }
     state.refresh();
-    return json(sceneResponse(state,payload));
+    return json(method==='GET'&&q==='list'?sceneList(state):sceneResponse(state,payload));
    }
    if(p.indexOf('/viewer/reference/')===0){
     const parts=p.slice('/viewer/reference/'.length).split('/').map(decodeURIComponent);

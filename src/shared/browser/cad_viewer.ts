@@ -73,7 +73,7 @@ const legendMenu = document.getElementById('legend-context-menu');
 const overlaySelections = new Map();
 const overlayLoads = new Set();
 let colorCursor=0;
-let sceneStore={revision:null,scenes:[],pairs:{}};
+let sceneStore={revision:null,scenes:[]};
 let activeSceneId=null;
 let sceneSaveBusy=false;
 let restoringSavedScene=false;
@@ -1364,20 +1364,43 @@ const sceneNameInput=document.getElementById('scene-name-input');
 const sceneSaveError=document.getElementById('scene-save-error');
 const sceneSaveConfirm=document.getElementById('scene-save-confirm');
 
-async function refreshSceneStore() {
-  const response=await viewer.scenes();
-  const data=await response.json();
-  if(!response.ok)throw new Error(data.error||'请检查 PPTX 同名场景文件的格式。');
-  sceneStore=data;
+const sceneHint=sceneOperationLabel.textContent;
+const sceneWidth=document.getElementById('scene-width');
+sceneWidth.textContent=sceneHint;
+let sceneRead=null;
+function updateSceneLabel() {
+  const active=sceneStore.scenes.find(s=>s.id===activeSceneId);
+  if(!active) activeSceneId=null;
+  sceneOperationLabel.textContent=active?.name??sceneHint;
+  sceneOperationLabel.title=active?.name??sceneHint;
+}
+function setSceneIndex(data) {
+  sceneRead=null;
+  if(sceneStore.revision===data.revision) return;
+  const scenes=data.scenes.map(({id,name})=>({id,name}));
+  sceneStore={revision:data.revision,scenes};
+  // Let the browser measure the actual glyphs, including fallback fonts.
+  sceneWidth.textContent=[sceneHint,...scenes.map(s=>s.name)].join('\n');
+  updateSceneLabel();
   renderSceneTree();
+}
+function refreshSceneStore() {
+  if(sceneRead) return sceneRead;
+  const read=viewer.sceneList().then(async response=>{
+    const data=await response.json();
+    if(sceneRead!==read) return;
+    if(!response.ok) throw new Error(data.error||'请检查 PPTX 同名场景文件的格式。');
+    setSceneIndex(data);
+  }).finally(()=>{if(sceneRead===read) sceneRead=null;});
+  sceneRead=read;
+  return read;
 }
 
 function markSceneSelectionChanged() {
-  if(restoringSavedScene) return;
+  if(restoringSavedScene || !activeSceneId) return;
   activeSceneId=null;
-  sceneOperationLabel.textContent='滚轮缩放·右键拖动平移·左键拖动旋转';
-  sceneOperationLabel.title='滚轮缩放·右键拖动平移·左键拖动旋转';
-  renderSceneTree();
+  updateSceneLabel();
+  sceneTreeList.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected','false');
 }
 
 const sceneMenu=document.getElementById('scene-context-menu');
@@ -1402,6 +1425,7 @@ sceneTreeList.addEventListener('scroll',hideSceneMenu);
 window.addEventListener('resize',hideSceneMenu);
 
 function showSceneMenu(event,scene) {
+  const target={...scene,revision:sceneStore.revision};
   event.preventDefault();
   if(sceneSaveBusy || !sceneSaveBackdrop.hidden) return;
   closeContextMenus();
@@ -1413,11 +1437,15 @@ function showSceneMenu(event,scene) {
     pane.clientHeight-sceneMenu.offsetHeight))+'px';
   document.getElementById('scene-pin').onclick=()=>{
     hideSceneMenu();
-    void persistScene('pin',scene);
+    void persistScene('pin',target);
   };
   document.getElementById('scene-rename').onclick=()=>{
     hideSceneMenu();
-    openSceneSaveDialog(scene);
+    openSceneSaveDialog(target);
+  };
+  document.getElementById('scene-delete').onclick=()=>{
+    hideSceneMenu();
+    if(window.confirm('删除场景「'+target.name+'」？此操作无法撤销。')) void persistScene('delete',target);
   };
 }
 
@@ -1455,11 +1483,12 @@ sceneOperationLabel.addEventListener('click',async()=>{
   if(!sceneOptions.hidden) return collapseScenes();
   closeContextMenus();
   sceneOperationLabel.setAttribute('aria-expanded','true');
+  // Reveal existing rows immediately. A background read only replaces changed lists.
   sceneOptions.hidden=false;
-  sceneTreeList.replaceChildren();
-  sceneTreeStatus.textContent='';
+  sceneTreeStatus.textContent=sceneStore.revision?'':'正在读取场景…';
   try {
     await refreshSceneStore();
+    if(sceneTreeStatus.textContent==='正在读取场景…') sceneTreeStatus.textContent='';
   } catch(error) {
     sceneTreeStatus.textContent='无法读取场景列表：'+error.message;
   }
@@ -1526,12 +1555,11 @@ function captureSceneOverlays() {
   });
 }
 
-async function restoreSceneOverlays(scene) {
+async function restoreSceneOverlays(scene,pairs) {
   // Fetch and color every saved pair before replacing the current scene.
   // A missing file or malformed SVG therefore leaves the current view intact.
   const prepared=[],checked=new Set(),sources=new Map();
   let reference;
-  const {pairs}=sceneStore;
   try {
     for(const saved of scene.overlays) {
       const pair=pairs[saved.key];
@@ -1571,16 +1599,19 @@ async function restoreSceneOverlays(scene) {
 
 function activateSavedScene(id){return enqueueChart(()=>applyScene(id));}
 async function applyScene(id) {
-  const scene=sceneStore.scenes.find(item=>item.id===id);
-  if(!scene) return;
   sceneTreeStatus.textContent='';
   sceneOperationLabel.disabled=true;
   try {
-    await restoreSceneOverlays(scene);
+    const response=await viewer.scenes();
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'无法读取场景');
+    setSceneIndex(data);
+    const scene=data.scenes.find(item=>item.id===id);
+    if(!scene) throw new Error('场景已被删除');
+    await restoreSceneOverlays(scene,data.pairs);
     restoreSceneView(scene.view);
     activeSceneId=scene.id;
-    sceneOperationLabel.textContent=scene.name;
-    sceneOperationLabel.title=scene.name;
+    updateSceneLabel();
     renderSceneTree();
     collapseScenes();
   } catch(error) {
@@ -1617,9 +1648,9 @@ document.addEventListener('keydown',event=>{
 });
 
 async function persistScene(action,target) {
-  const pin=action==='pin';
+  const direct=action==='pin'||action==='delete';
   const name=sceneNameInput.value.trim();
-  if(!pin && !name) {
+  if(!direct && !name) {
     sceneSaveError.textContent='请输入场景名称';
     sceneNameInput.focus();
     return;
@@ -1631,28 +1662,22 @@ async function persistScene(action,target) {
     if(!sceneStore.revision) await refreshSceneStore();
     sceneTreeStatus.textContent='';
     const mutation=target
-      ? {edit:pin?{action,id:target.id}:{action,id:target.id,name}}
+      ? {edit:direct?{action,id:target.id}:{action,id:target.id,name}}
       : {scene:{name,view:captureSceneView(),overlays:captureSceneOverlays()}};
-    const response=await viewer.scenes({revision:sceneStore.revision,...mutation});
+    const response=await viewer.scenes({revision:target?.revision??sceneStore.revision,...mutation});
     const result=await response.json();
     if(!response.ok) {
       if(response.status===409) await refreshSceneStore();
       throw new Error(result.error||'保存场景失败，HTTP '+response.status);
     }
-    sceneStore=result;
-    if(!target) activeSceneId=sceneStore.scenes.find(item=>
+    if(!target) activeSceneId=result.scenes.find(item=>
       item.name.toLowerCase()===name.toLowerCase()).id;
-    const active=sceneStore.scenes.find(item=>item.id===activeSceneId);
-    if(active) {
-      sceneOperationLabel.textContent=active.name;
-      sceneOperationLabel.title=active.name;
-    }
-    renderSceneTree();
-    if(pin) sceneTreeList.scrollTop=0;
+    setSceneIndex(result);
+    if(action==='pin') sceneTreeList.scrollTop=0;
     sceneSaveBackdrop.hidden=true;
     sceneSaveError.textContent='';
   } catch(error) {
-    (pin?sceneTreeStatus:sceneSaveError).textContent=error.message;
+    (direct?sceneTreeStatus:sceneSaveError).textContent=error.message;
   } finally {
     sceneSaveBusy=false;
     sceneSaveConfirm.disabled=false;

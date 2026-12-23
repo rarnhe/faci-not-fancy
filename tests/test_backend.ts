@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import {parsePackage} from '../src/core/pptx_spatial.ts';
 import {selectCsv,csvRank,nameMatches} from '../src/core/cad_svg_catalog.ts';
 import {CadState,manifest} from '../src/core/cad_service.ts';
-import {sceneResponse,Conflict} from '../src/core/scene_store.ts';
+import {sceneList,sceneResponse,Conflict} from '../src/core/scene_store.ts';
 import {prepare,DATE} from './notes_fixture.ts';
 import {createApplication} from '../src/hosts/node.ts';
 import {createNodeFilePort} from '../src/adapters/node-fs.ts';
@@ -145,6 +145,9 @@ test('scene files and API use the same complete overlays and reject extra or mis
   const doc=JSON.parse(readFileSync(file,'utf8')),stored=doc.scenes[0];
   assert.deepEqual(doc,{scenes:saved.scenes});
   assert.deepEqual(stored.overlays,[overlay]);
+  const noScan=new CadState(root,{...fs,listEntries(){throw Error('list must not scan measurement folders');}},xml);
+  noScan.workbook=state.workbook;noScan.sheets=state.sheets;
+  assert.deepEqual(sceneList(noScan),{revision:saved.revision,scenes:[{id:stored.id,name:stored.name}]});
   assert.deepEqual(sceneResponse(state),saved);
   assert.deepEqual(Object.keys(saved.pairs),[key]);
   assert.match(saved.pairs[key].psd,/^\/viewer\/assets\/Z_MACHINE\/.*_PSD\.svg$/);
@@ -179,9 +182,18 @@ test('scene edits preserve saved data and reject stale or invalid changes withou
   for(const name of ['a','  ','x'.repeat(121)])assert.throws(()=>edit({action:'rename',id,name}));
   assert.throws(()=>edit({action:'pin',id:'missing'}));
   assert.throws(()=>edit({action:'remove',id}));
+  assert.throws(()=>edit({action:'delete',id:'missing'}));
+  assert.throws(()=>edit({action:'delete',id,name:'A'}));
   assert.equal(readFileSync(file,'utf8'),raw);
   const renamed=edit({action:'rename',id,name:' 新名称 '});
   assert.deepEqual(sceneResponse(state).scenes,[{...c,name:'新名称',updated_at:renamed.scenes[0].updated_at},a,b]);
+  assert.throws(()=>edit({action:'delete',id}),Conflict);
+  const remove=(revision:string,id:string)=>sceneResponse(state,{revision,edit:{action:'delete',id}});
+  const remaining=remove(renamed.revision,a.id);
+  assert.deepEqual(JSON.parse(readFileSync(file,'utf8')),{scenes:[renamed.scenes[0],b]});
+  const one=remove(remaining.revision,id);
+  remove(one.revision,b.id);
+  assert.deepEqual(JSON.parse(readFileSync(file,'utf8')),{scenes:[]});
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 

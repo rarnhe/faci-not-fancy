@@ -79,13 +79,25 @@ function resolvePairs(state:CadState,scenes:Scene[]){
  return pairs;
 }
 
-export function sceneResponse(state:CadState,payload?:unknown){
+function sceneDocument(state:CadState){
  if(!state.workbook)throw new Conflict('当前没有已载入的 PPTX');
  const path=state.workbook.replace(/\.pptx$/i,'.json'),kind=state.fs.stat(path);
  if(kind!=='missing'&&kind!=='file')throw Error('invalid sidecar');
  const raw=kind==='file'?state.fs.readText(path):null;
  const scenes=raw===null?[]:readScenes(raw);
- let revision=hash(raw??'{"scenes":[]}');
+ return {path,raw,scenes,revision:hash(raw??'{"scenes":[]}')};
+}
+
+// Listing scenes must not walk the drawing or enumerate measurement directories.
+export function sceneList(state:CadState){
+ const {revision,scenes}=sceneDocument(state);
+ return {revision,scenes:scenes.map(({id,name})=>({id,name}))};
+}
+
+export function sceneResponse(state:CadState,payload?:unknown){
+ const doc=sceneDocument(state);
+ const {path,raw,scenes}=doc;
+ let revision=doc.revision;
  let change:Scene|undefined;
  if(payload!==undefined){
   const p=obj(payload,2);
@@ -97,6 +109,9 @@ export function sceneResponse(state:CadState,payload?:unknown){
    const target=scenes[index];
    if(edit.action==='pin'){
     if(index>0){scenes.splice(index,1);scenes.unshift(target);}
+   }else if(edit.action==='delete'){
+    if(scenes.some((s,i)=>i!==index&&s.id===edit.id))throw Error('场景 ID 重复，无法删除');
+    scenes.splice(index,1);
    }else if(edit.action==='rename'){
     const name=label(edit.name,120);
     if(scenes.some(s=>s!==target&&s.name.toLowerCase()===name.toLowerCase()))
@@ -115,7 +130,7 @@ export function sceneResponse(state:CadState,payload?:unknown){
    else throw Error('too many scenes');
   }
  }
- const pairs=resolvePairs(state,scenes);
+ const pairs=payload!==undefined&&!change?{}:resolvePairs(state,scenes);
  if(payload!==undefined){
   if(change&&change.overlays.some(o=>!pairs[o.key]))throw Error('scene key has no current SVG pair');
   const content=JSON.stringify({scenes},null,2)+'\n';
