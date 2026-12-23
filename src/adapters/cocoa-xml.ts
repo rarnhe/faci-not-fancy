@@ -21,7 +21,7 @@ export function createCocoaXmlPort():XmlPort{
   const attributes=ObjC.unwrap(n.attributes)||[];
   for(let i=0;i<attributes.length;i++){
    const a=attributes[i],name=string(a.name),value=string(a.stringValue);
-   attrs.push({localName:string(a.localName)||name,value});values['$'+name]=value;
+   attrs.push({name,localName:string(a.localName)||name,value});values['$'+name]=value;
   }
   let text='';
   const count=Number(n.childCount);

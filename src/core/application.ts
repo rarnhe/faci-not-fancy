@@ -1,7 +1,8 @@
+import {referenceFile} from '../shared/reference.ts';
 import type {PageLifecycle} from './lifecycle.ts';
 import {CadState,extname} from './cad_service.ts';
 import {catalog,validName,csvFilesForKey} from './cad_svg_catalog.ts';
-import {sceneResponse,Conflict} from './scene_store.ts';
+import {sceneList,sceneResponse,Conflict} from './scene_store.ts';
 import {annotateCatalog,refreshNotesSafely} from './notes_service.ts';
 import {utf8Text,type Bytes,type ByteView} from '../shared/binary.ts';
 import type {FilePort} from '../ports/file-port.ts';
@@ -15,15 +16,15 @@ function response(status:number,type:string,body:ByteView|Payload,extra:{[key:st
 export const json=(value:unknown,status=200)=>response(status,'application/json; charset=utf-8',{kind:'text',data:JSON.stringify(value)});
 function text(value:string,type:string){return response(200,type,{kind:'text',data:value});}
 function asset(fs:FilePort,root:string,parts:string[]){
- if(parts.length<1||parts.length>2||!parts.every(validName))throw Error('invalid asset path');
- if(!/\.(svg|csv|json)$/i.test(parts[parts.length-1]))throw Error('private asset');
+ if(parts.length!==2||!parts.every(validName))throw Error('invalid asset path');
+ if(!/\.(svg|csv)$/i.test(parts[parts.length-1]))throw Error('private asset');
  if(fs.stat(root)!=='directory')throw Error('invalid asset root');
  let p=root;for(let i=0;i<parts.length;i++){p=fs.join(p,parts[i]);if(fs.stat(p)!==(i===parts.length-1?'file':'directory'))throw Error('invalid asset');}
  return p;
 }
 function queryValue(query:string,key:string){for(const pair of query.split('&')){const i=pair.indexOf('=');if(i>=0&&decodeURIComponent(pair.slice(0,i))===key)return decodeURIComponent(pair.slice(i+1).replace(/\+/g,' '));}return '';}
 export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resources:BrowserResources,lifecycle?:PageLifecycle,diagnostics?:StartupDiagnostics){
- const state=new CadState(root,fs,xml,resources.embedded,diagnostics);state.refresh(true);
+ const state=new CadState(root,fs,xml,diagnostics);state.refresh(true);
  if(diagnostics)diagnostics.measure('notes.sync',()=>refreshNotesSafely(state));else refreshNotesSafely(state);
  let lastNotesScan=Date.now();
  const refresh=()=>{state.refresh();if(!state.warning&&Date.now()-lastNotesScan>=5000){lastNotesScan=Date.now();refreshNotesSafely(state);}};
@@ -80,7 +81,7 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
    const img=p.match(/^\/viewer\/cad-image\/(\d+)\/(\d+)$/);
    if(img){const v=state.image(Number(img[1]),Number(img[2]));return response(200,v.type,v.bytes);}
    const cat=p.match(/^\/viewer\/cad-svg-catalog\/(\d+)\/(\d+)$/);
-   if(cat){state.refresh();const gen=req.headers['x-cad-generation'];if(gen!==undefined&&gen!==String(state.generation))return json({error:'workbook updated'},409);return json(annotateCatalog(state,catalog(root,state.sheets,Number(cat[1]),Number(cat[2]),fs)));}
+   if(cat){state.refresh();const gen=req.headers['x-cad-generation'];if(gen!==undefined&&gen!==String(state.generation))return json({error:'PPTX updated'},409);return json(annotateCatalog(state,catalog(root,state.sheets,Number(cat[1]),Number(cat[2]),fs)));}
    if(p==='/viewer/csv-files'){state.refresh();return json({files:csvFilesForKey(root,state.sheets,queryValue(q,'key'),fs)});}
    if(p==='/viewer/scenes.json'){
     let payload:unknown;
@@ -91,29 +92,20 @@ export function createCoreApplication(root:string,fs:FilePort,xml:XmlPort,resour
      payload=JSON.parse(utf8Text(req.body));
     }
     state.refresh();
-    return json(sceneResponse(state,payload));
+    return json(method==='GET'&&q==='list'?sceneList(state):sceneResponse(state,payload));
+   }
+   if(p.indexOf('/viewer/reference/')===0){
+    const parts=p.slice('/viewer/reference/'.length).split('/').map(decodeURIComponent);
+    if(parts.length!==2||!parts.every(validName))throw Error('invalid reference path');
+    const dir=fs.join(root,parts[0]);
+    if(fs.stat(dir)!=='directory')throw Error('找不到测试目录');
+    const name=referenceFile(fs.listEntries(dir),parts[1]),path=fs.join(dir,name);
+    if(fs.stat(path)!=='file')throw Error('无效的底图文件');
+    return response(200,'application/octet-stream',fs.readBytes(path,128*1024*1024));
    }
    if(p.indexOf('/viewer/assets/')===0){
     const parts=p.slice('/viewer/assets/'.length).split('/').map(decodeURIComponent);
     const svgHeaders={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"};
-    if(resources.embedded&&parts.length===1){
-     const name=parts[0].toLowerCase(),isPsd=name==='psd_base.svg'||name==='psd_base.json',isOctave=name==='1-3-octave_base.svg'||name==='1-3-octave_base.json';
-     if(isPsd||isOctave){
-      const isJson=name.endsWith('.json'),embedded=resources.embedded;
-      const available=isPsd
-       ?(isJson?(embedded.psdJsonAvailable??(embedded.psdJson!==null&&embedded.psdJson!==undefined)):(embedded.psdAvailable??(embedded.psd!==null&&embedded.psd!==undefined)))
-       :(isJson?(embedded.octaveJsonAvailable??(embedded.octaveJson!==null&&embedded.octaveJson!==undefined)):(embedded.octaveAvailable??(embedded.octave!==null&&embedded.octave!==undefined)));
-      if(!available)return json({error:'reference unavailable at build time'},404);
-      if(embedded.encoded){
-       const data=isPsd?(isJson?embedded.encoded.psdJson:embedded.encoded.psd):(isJson?embedded.encoded.octaveJson:embedded.encoded.octave);
-       return response(200,isJson?'application/json; charset=utf-8':'image/svg+xml',{kind:'base64',data},isJson?{}:svgHeaders);
-      }
-      const data=isPsd
-       ?(isJson?(embedded.loadPsdJson?embedded.loadPsdJson():embedded.psdJson):(embedded.loadPsd?embedded.loadPsd():embedded.psd))
-       :(isJson?(embedded.loadOctaveJson?embedded.loadOctaveJson():embedded.octaveJson):(embedded.loadOctave?embedded.loadOctave():embedded.octave));
-      return data===null||data===undefined?json({error:'reference unavailable at build time'},404):response(200,isJson?'application/json; charset=utf-8':'image/svg+xml',data,isJson?{}:svgHeaders);
-     }
-    }
     const f=asset(fs,root,parts),svg=extname(f).toLowerCase()==='.svg';
     return response(200,svg?'image/svg+xml':'text/csv; charset=utf-8',fs.readBytes(f,128*1024*1024),svg?svgHeaders:{});
    }

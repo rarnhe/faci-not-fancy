@@ -79,29 +79,60 @@ function resolvePairs(state:CadState,scenes:Scene[]){
  return pairs;
 }
 
-export function sceneResponse(state:CadState,payload?:unknown){
- if(!state.workbook)throw new Conflict('当前没有已载入的 XLSX');
- const path=state.workbook.replace(/\.xlsx$/i,'.json'),kind=state.fs.stat(path);
+function sceneDocument(state:CadState){
+ if(!state.workbook)throw new Conflict('当前没有已载入的 PPTX');
+ const path=state.workbook.replace(/\.pptx$/i,'.json'),kind=state.fs.stat(path);
  if(kind!=='missing'&&kind!=='file')throw Error('invalid sidecar');
  const raw=kind==='file'?state.fs.readText(path):null;
  const scenes=raw===null?[]:readScenes(raw);
- let revision=hash(raw??'{"scenes":[]}');
+ return {path,raw,scenes,revision:hash(raw??'{"scenes":[]}')};
+}
+
+// Listing scenes must not walk the drawing or enumerate measurement directories.
+export function sceneList(state:CadState){
+ const {revision,scenes}=sceneDocument(state);
+ return {revision,scenes:scenes.map(({id,name})=>({id,name}))};
+}
+
+export function sceneResponse(state:CadState,payload?:unknown){
+ const doc=sceneDocument(state);
+ const {path,raw,scenes}=doc;
+ let revision=doc.revision;
  let change:Scene|undefined;
  if(payload!==undefined){
   const p=obj(payload,2);
   if(p.revision!==revision)throw new Conflict('场景已更新，请重新载入');
-  const scene=parseScene(obj(p.scene,3));
-  const index=scenes.findIndex(s=>s.name.toLowerCase()===scene.name.toLowerCase());
-  const old=scenes[index],now=new Date().toISOString();
-  change={...scene,id:old?.id??state.fs.newId(),name:old?.name??scene.name,
-   created_at:old?.created_at??now,updated_at:now};
-  if(index>=0)scenes[index]=change;
-  else if(scenes.length<500)scenes.push(change);
-  else throw Error('too many scenes');
+  if('edit' in p){
+   const edit=obj(p.edit,(p.edit as {action?:unknown})?.action==='rename'?3:2);
+   const index=scenes.findIndex(s=>s.id===edit.id);
+   if(index<0)throw Error('找不到该场景');
+   const target=scenes[index];
+   if(edit.action==='pin'){
+    if(index>0){scenes.splice(index,1);scenes.unshift(target);}
+   }else if(edit.action==='delete'){
+    if(scenes.some((s,i)=>i!==index&&s.id===edit.id))throw Error('场景 ID 重复，无法删除');
+    scenes.splice(index,1);
+   }else if(edit.action==='rename'){
+    const name=label(edit.name,120);
+    if(scenes.some(s=>s!==target&&s.name.toLowerCase()===name.toLowerCase()))
+     throw Error('场景名称已存在');
+    target.name=name;
+    target.updated_at=new Date().toISOString();
+   }else throw Error('未知场景操作');
+  }else{
+   const scene=parseScene(obj(p.scene,3));
+   const index=scenes.findIndex(s=>s.name.toLowerCase()===scene.name.toLowerCase());
+   const old=scenes[index],now=new Date().toISOString();
+   change={...scene,id:old?.id??state.fs.newId(),name:old?.name??scene.name,
+    created_at:old?.created_at??now,updated_at:now};
+   if(index>=0)scenes[index]=change;
+   else if(scenes.length<500)scenes.push(change);
+   else throw Error('too many scenes');
+  }
  }
- const pairs=resolvePairs(state,scenes);
- if(change){
-  if(change.overlays.some(o=>!pairs[o.key]))throw Error('scene key has no current SVG pair');
+ const pairs=payload!==undefined&&!change?{}:resolvePairs(state,scenes);
+ if(payload!==undefined){
+  if(change&&change.overlays.some(o=>!pairs[o.key]))throw Error('scene key has no current SVG pair');
   const content=JSON.stringify({scenes},null,2)+'\n';
   if(utf8(content).length>MAX_BYTES)throw Error('sidecar too large');
   state.fs.replaceText(path,content,raw);

@@ -60,7 +60,7 @@ export function unzipPackage(data:Bytes,profile?:ZipProfile):Map<string,ByteView
   const flags=u16(data,p+8),method=u16(data,p+10),crc=u32(data,p+16),packed=u32(data,p+20),length=u32(data,p+24),nl=u16(data,p+28),xl=u16(data,p+30),cl=u16(data,p+32),local=u32(data,p+42);
   if(p+46+nl+xl+cl>end)throw Error('Truncated central name');
   const decodeStarted=now(),name=utf8Text(byteSpan(data,p+46,p+46+nl));add('decode',decodeStarted);p+=46+nl+xl+cl;add('enumerate',enumerateStarted);
-  if(!/^xl\/(?:.*\.xml|.*\.rels|media\/[^/]+)$/i.test(name))continue;
+  if(!/^ppt\/(?:.*\.xml|.*\.rels|media\/[^/]+)$/i.test(name))continue;
   entryCount++;compressedBytes+=packed;uncompressedBytes+=length;
   if(/[\\:\x00]/.test(name)||/(?:^|\/)\.\.?(?:\/|$)/.test(name)||flags&1||result.has(name)||length>MAX||total+length>TOTAL)throw Error('Invalid or oversized ZIP member: '+name);
   const readStarted=now();if(local+30>offset||u32(data,local)!==0x04034b50||u16(data,local+8)!==method)throw Error('Invalid local ZIP entry');

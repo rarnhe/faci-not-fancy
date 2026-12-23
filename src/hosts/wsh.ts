@@ -8,10 +8,6 @@ declare const WScript:any;
 declare const ActiveXObject:any;
 declare const __FACI_BROWSER__:string;
 declare const __FACI_HTML__:string;
-declare const __FACI_PSD__:string;
-declare const __FACI_OCTAVE__:string;
-declare const __FACI_PSD_JSON__:string;
-declare const __FACI_OCTAVE_JSON__:string;
 try{
  const fso=new ActiveXObject('Scripting.FileSystemObject'),shell=new ActiveXObject('WScript.Shell'),env=shell.Environment('PROCESS'),fs=createActiveXFilePort();
  const args:string[]=[];for(let i=0;i<WScript.Arguments.length;i++)args.push(String(WScript.Arguments.Item(i)));
@@ -20,7 +16,7 @@ try{
  const consoleHost=/cscript\.exe$/i.test(String(WScript.FullName));
  const log=(s:string)=>{if(consoleHost)WScript.StdOut.WriteLine(s);};
  const diagnostics=new StartupDiagnostics(consoleHost?'cscript':'wscript',args.indexOf('--profile')>=0||String(env.Item('FACI_PROFILE')||'')==='1',log);
- const resources=createLazyBrowserResources({script:__FACI_BROWSER__,html:__FACI_HTML__,psd:__FACI_PSD__,octave:__FACI_OCTAVE__,psdJson:__FACI_PSD_JSON__,octaveJson:__FACI_OCTAVE_JSON__});
+ const resources=createLazyBrowserResources({script:__FACI_BROWSER__,html:__FACI_HTML__});
  const assets=String(fso.GetParentFolderName(WScript.ScriptFullName));
  const output=runHost(args,{
   fs,xml:createActiveXXmlPort(),resources,defaultAssets:assets,

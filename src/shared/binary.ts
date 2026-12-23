@@ -145,8 +145,8 @@ export function profileCrc32Candidates(inputs:ByteView[],record:(name:string,ela
  }
  const rounds=3,timings:number[][]=[[],[],[],[]];
  recordValue('zip.crc32.bench.rounds',rounds,'rounds');
- recordValue('zip.crc32.bench.xlsx.entries',inputs.length,'entries');
- recordValue('zip.crc32.bench.xlsx.bytes',totalBytes,'bytes');
+ recordValue('zip.crc32.bench.pptx.entries',inputs.length,'entries');
+ recordValue('zip.crc32.bench.pptx.bytes',totalBytes,'bytes');
  for(let round=0;round<rounds;round++){
   for(let slot=0;slot<algorithms.length;slot++){
    const index=(slot+round)%algorithms.length,algorithm=algorithms[index],started=Date.now();let value=0;
@@ -158,7 +158,7 @@ export function profileCrc32Candidates(inputs:ByteView[],record:(name:string,ela
  }
  for(let i=0;i<algorithms.length;i++){
   timings[i].sort((a,b)=>a-b);
-  record('zip.crc32.bench.xlsx.'+algorithms[i].name,timings[i][Math.floor(rounds/2)]);
+  record('zip.crc32.bench.pptx.'+algorithms[i].name,timings[i][Math.floor(rounds/2)]);
  }
 }
 

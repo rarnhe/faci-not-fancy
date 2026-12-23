@@ -1,6 +1,6 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {gifWorkbook} from './gif_workbook_fixture.ts';
+import {gifPresentation} from './gif_presentation_fixture.ts';
 export const DATE='20261204000000',EARLIER='20261203000000',LATER='20261205000000';
 export const MANUAL='中文备注, 含"引号"\n第二行';
 export function pair(root:string,folder:string,date:string,axis='X'){
@@ -9,7 +9,7 @@ export function pair(root:string,folder:string,date:string,axis='X'){
  for(const suffix of ['PSD','1-3-Octave'])writeFileSync(join(dir,folder+'_'+date+'_+'+axis+'_'+suffix+'.svg'),svg);
 }
 export function prepare(root:string){
- writeFileSync(join(root,'drawing.xlsx'),gifWorkbook(true));
+ writeFileSync(join(root,'drawing.pptx'),gifPresentation(true));
  pair(root,'Z_MACHINE',DATE);pair(root,'Z_MACHINE',DATE,'Y');pair(root,'A_MACHINE',DATE);
  // No matching octave: must not create a notes row.
  writeFileSync(join(root,'Z_MACHINE','Z_MACHINE_'+LATER+'_+Z_PSD.svg'),'<svg/>');

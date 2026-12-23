@@ -120,7 +120,7 @@ test('both splitter clamps keep each area visible, including narrow displays',()
 });
 
 
-test('two XLSX images preserve anchor ratios and share one CAD world width',()=>{
+test('two PPTX images preserve background ratios and share one CAD world width',()=>{
   const sizes=pictureLayerScales([{width:1400,height:500},{width:900,height:900}]);
   assert.equal(sizes[0].width,1400);
   assert.equal(sizes[1].width,1400);
@@ -294,7 +294,7 @@ test('CAD shape Z offsets keep textbox behind flat rectangles and ellipses',()=>
   assert.ok(cadShapeZOffset('ellipse')+0.5 > cadShapeZOffset('rectangle'));
 });
 
-test('CAD transparent render order is stable for any XLSX enumeration order',()=>{
+test('CAD transparent render order is stable for any PPTX enumeration order',()=>{
   assert.ok(CAD_DRAW_ORDER.image<CAD_DRAW_ORDER.textbox);
   assert.ok(CAD_DRAW_ORDER.textbox<CAD_DRAW_ORDER.rectangle);
   assert.ok(CAD_DRAW_ORDER.rectangle<CAD_DRAW_ORDER.ellipse);
@@ -306,7 +306,7 @@ test('CAD transparent render order is stable for any XLSX enumeration order',()=
 });
 
 
-test('uniform scaling preserves XLSX shapes, relative offsets and original aspect',()=>{
+test('uniform scaling preserves PPTX shapes, relative offsets and original aspect',()=>{
   const bounds=[{width:1200,height:480},{width:600,height:300}];
   const scales=pictureLayerScales(bounds);
   assert.deepEqual(scales.map(s=>s.width),[1200,1200]);
@@ -362,7 +362,7 @@ test('textbox font maps DrawingML point sizes and styles into canvas CSS',()=>{
   });
   assert.equal(font,'italic bold 24px "Aptos Display", "Microsoft YaHei", sans-serif');
   assert.ok(textboxFont({font_size_pt:11}).includes('14.667px'));
-  // A malicious/unusual XLSX family string never breaks CSS font quoting.
+  // A malicious/unusual PPTX family string never breaks CSS font quoting.
   assert.ok(!textboxFont({font_family:'test"broken',font_size_pt:11})
     .includes('"broken'));
 });
@@ -551,7 +551,7 @@ test('octave recolors all separate lines and filled points without changing unpa
   for(const n of [background,textUse,clipPath,protectedPath]) assert.equal(n.attrs.style,undefined);
 });
 
-test('outline uses exact Excel border or fill, never synthetic contrast colors',()=>{
+test('outline uses exact PowerPoint border or fill, never synthetic contrast colors',()=>{
   assert.deepEqual(cadOutlineSpec({shape_kind:'rectangle',colors:{outline:'#5B9BD5'},outline_width_px:3}),{color:'#5B9BD5',width:3});
   assert.deepEqual(cadOutlineSpec({shape_kind:'ellipse',colors:{outline:'#123456'},outline_width_px:0.5}),{color:'#123456',width:2});
   assert.deepEqual(cadOutlineSpec({shape_kind:'rectangle',colors:{outline:'无/透明',fill:'#FFFFFF'}}),{color:'#FFFFFF',width:2});

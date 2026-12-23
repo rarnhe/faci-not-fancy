@@ -10,12 +10,12 @@ import {fileURLToPath} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {parseNotes,serializeNotes} from '../src/core/notes.ts';
 import {DATE,EARLIER,MANUAL,pair,prepare} from './notes_fixture.ts';
-import {gifWorkbook,loopingGif} from './gif_workbook_fixture.ts';
+import {gifPresentation,loopingGif} from './gif_presentation_fixture.ts';
 import {createCoreApplication} from '../src/core/application.ts';
 import {createNodeFilePort} from '../src/adapters/node-fs.ts';
 import {createNodeXmlPort} from '../src/adapters/node-xml.ts';
-import {buildBrowserResources} from '../build.ts';
-import {PSD_FIXTURE,OCTAVE_FIXTURE,buildEmbeddedFixture} from './embedded_fixture.ts';
+import {buildBrowserResources,buildRelease} from '../build.ts';
+import {PSD_FIXTURE,OCTAVE_FIXTURE} from './embedded_fixture.ts';
 import {chromium} from 'playwright';
 import {build} from 'esbuild';
 const DIST=fileURLToPath(new URL('../dist/',import.meta.url));
@@ -23,7 +23,7 @@ const windows=process.platform==='win32',mac=process.platform==='darwin';
 const modes=windows?['cscript']:mac?['osascript']:[];
 test('adapter filenames are host-prefixed and legacy WSH support belongs to hosts',()=>{
  const adapterNames=readdirSync(new URL('../src/adapters/',import.meta.url)).filter(name=>/\.(?:ts|js)$/.test(name));
- assert.ok(adapterNames.every(name=>/^(?:activex|cocoa|node)-/.test(name)),'unexpected adapter filename: '+adapterNames.filter(name=>!/^(?:activex|cocoa|node)-/.test(name)).join(', '));
+ assert.ok(adapterNames.every(name=>/^(?:activex|cocoa|node|browser)-/.test(name)),'unexpected adapter filename: '+adapterNames.filter(name=>!/^(?:activex|cocoa|node|browser)-/.test(name)).join(', '));
  assert.ok(existsSync(new URL('../src/hosts/wsh-legacy.js',import.meta.url)));
  assert.ok(!existsSync(new URL('../src/adapters/wsh-legacy.js',import.meta.url)));
  assert.ok(existsSync(new URL('../src/adapters/node-xml.ts',import.meta.url)));
@@ -35,14 +35,14 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
  const root=mkdtempSync(join(tmpdir(),'faci-native-')),release=join(root,'portable app'),outside=join(root,'other cwd'),assets=release;
  mkdirSync(assets,{recursive:true});mkdirSync(outside);
  const name='FACInotFancy_'+mode+'.js',script=join(release,name);
- const outputDir=join(root,'fixture-build');await buildEmbeddedFixture(outputDir);copyFileSync(join(outputDir,name),script);
+ const outputDir=join(root,'fixture-build');await buildRelease({outputDir});copyFileSync(join(outputDir,name),script);
  const cacheBase=join(root,'local appdata');mkdirSync(cacheBase);
  const hostEnv={...nativeEnv,LOCALAPPDATA:cacheBase};
  prepare(assets);
- const workbook=gifWorkbook(true,true),xlsx=join(assets,'drawing.xlsx');writeFileSync(xlsx,workbook);
+ const workbook=gifPresentation(true,true),pptx=join(assets,'drawing.pptx');writeFileSync(pptx,workbook);
  const notePath=join(assets,'drawing.csv');
  writeFileSync(join(assets,'Z_MACHINE','Z_MACHINE_'+DATE+'_+X_PSD.csv'),'x,y\n1,2\n');
- assert.deepEqual(readdirSync(release).sort(),['drawing.xlsx','A_MACHINE','Z_MACHINE',name].sort());
+ assert.deepEqual(readdirSync(release).sort(),['drawing.pptx','A_MACHINE','Z_MACHINE',name].sort());
  const executable=windows?join(process.env.SystemRoot||'C:\\Windows','System32','cscript.exe'):'/usr/bin/osascript';
  const args=windows?['//nologo','//E:JScript',script]:['-l','JavaScript',script];
  const run=(...extra:string[])=>{const r=spawnSync(executable,[...args,...extra],{env:hostEnv,cwd:outside,encoding:'utf8',timeout:60000,windowsHide:true});assert.ifError(r.error);assert.equal(r.status,0,JSON.stringify({stdout:r.stdout,stderr:r.stderr}));assert.match(r.stdout+r.stderr,/OK/);};
@@ -74,27 +74,29 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    assert.ok(url,'native host did not listen: '+output);const base=new URL(url).origin;
    const get=async(path:string)=>{const res=await fetch(base+path,{signal:AbortSignal.timeout(20000)});assert.equal(res.status,200,path+' '+(res.ok?'':await res.clone().text()));return res;};
    const manifest=await (await get('/viewer/cad-layout.json')).json();
-   assert.equal(manifest.workbook,'drawing.xlsx');assert.equal(manifest.layers.length,2);
+   assert.equal(manifest.workbook,'drawing.pptx');assert.equal(manifest.layers.length,2);
    const resources=await buildBrowserResources(),htmlBytes=readFileSync(new URL('../assets/index.html',import.meta.url));
    {assert.ok(existsSync(notePath),'startup must write sibling CSV');assert.deepEqual(parseNotes(readFileSync(notePath,'utf8')),second.map(r=>({...r,note:''})));writeFileSync(notePath,before);}
-   const expectedResources={...resources,embedded:{html:htmlBytes,psd:PSD_FIXTURE,octave:OCTAVE_FIXTURE}};
+   writeFileSync(join(assets,'Z_MACHINE','psd_base.svg'),PSD_FIXTURE);
+   writeFileSync(join(assets,'Z_MACHINE','1-3-Octave_base.svg'),OCTAVE_FIXTURE);
+   const expectedResources={...resources,embedded:{html:htmlBytes}};
    const reference=createCoreApplication(assets,createNodeFilePort(),createNodeXmlPort(),expectedResources).state.getManifest();
    assert.deepEqual(manifest,reference,'native ZIP/XML/geometry must equal Node manifest');
    const image=await get(manifest.layers[0].objects[0].image_url!);assert.equal(image.headers.get('content-type'),'image/gif');assert.deepEqual(Buffer.from(await image.arrayBuffer()),loopingGif);
    {
     assert.deepEqual(Buffer.from(await (await get('/viewer/index.html')).arrayBuffer()),htmlBytes);
-    assert.deepEqual(Buffer.from(await (await get('/viewer/assets/PSD_base.svg')).arrayBuffer()),PSD_FIXTURE);
-    assert.deepEqual(Buffer.from(await (await get('/viewer/assets/1-3-Octave_base.svg')).arrayBuffer()),OCTAVE_FIXTURE);
+    assert.deepEqual(Buffer.from(await (await get('/viewer/reference/Z_MACHINE/psd_base.svg')).arrayBuffer()),PSD_FIXTURE);
+    assert.deepEqual(Buffer.from(await (await get('/viewer/reference/Z_MACHINE/1-3-Octave_base.svg')).arrayBuffer()),OCTAVE_FIXTURE);
     assert.equal(existsSync(join(release,'assets')),false);
     for(const file of ['index.html','PSD_base.svg','1-3-Octave_base.svg'])writeFileSync(join(release,file),'disk resource must be ignored');
     assert.deepEqual(Buffer.from(await (await get('/viewer/index.html')).arrayBuffer()),htmlBytes);
-    assert.deepEqual(Buffer.from(await (await get('/viewer/assets/PSD_base.svg')).arrayBuffer()),PSD_FIXTURE);
-    assert.deepEqual(Buffer.from(await (await get('/viewer/assets/1-3-Octave_base.svg')).arrayBuffer()),OCTAVE_FIXTURE);
+    assert.deepEqual(Buffer.from(await (await get('/viewer/reference/Z_MACHINE/psd_base.svg')).arrayBuffer()),PSD_FIXTURE);
+    assert.deepEqual(Buffer.from(await (await get('/viewer/reference/Z_MACHINE/1-3-Octave_base.svg')).arrayBuffer()),OCTAVE_FIXTURE);
     for(const file of ['index.html','PSD_base.svg','1-3-Octave_base.svg'])rmSync(join(release,file));
     console.log(mode+' embedded static resources match build inputs byte-for-byte; same-directory data without assets: PASS');
    }
    assert.equal(await (await get('/viewer/cad_viewer.js')).text(),resources.script);
-   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen','http.ready.total',...(windows?['http.dotnet.compile','http.com.manifest','http.com.activation','http.tcp.bind']:[]),...['zip.crc32.bench.rounds','zip.crc32.bench.xlsx.entries','zip.crc32.bench.xlsx.bytes','zip.crc32.bench.xlsx.slicing-by-1','zip.crc32.bench.xlsx.slicing-by-4','zip.crc32.bench.xlsx.slicing-by-8','zip.crc32.bench.xlsx.unroll-by-8']];
+   const profileHost=windows?'cscript':'JXA',phases=['startup.total','workspace.select','pptx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','pptx.parse','notes.sync','http.listen','http.ready.total',...(windows?['http.dotnet.compile','http.com.manifest','http.com.activation','http.tcp.bind']:[]),...['zip.crc32.bench.rounds','zip.crc32.bench.pptx.entries','zip.crc32.bench.pptx.bytes','zip.crc32.bench.pptx.slicing-by-1','zip.crc32.bench.pptx.slicing-by-4','zip.crc32.bench.pptx.slicing-by-8','zip.crc32.bench.pptx.unroll-by-8']];
    const profileDeadline=Date.now()+30000;
    while(Date.now()<profileDeadline&&!phases.every(phase=>output.includes('[FACI PERF] '+profileHost+' '+phase+':')))await delay(25);
    for(const phase of phases)assert.ok(output.includes('[FACI PERF] '+profileHost+' '+phase+':'),profileHost+' performance phase '+phase+' missing: '+output);
@@ -132,18 +134,18 @@ for(const mode of modes)test('standalone '+mode+' runs complete native HTTP CAD 
    assert.deepEqual(restored.scenes[0].overlays,stored.overlays);
    assert.deepEqual(restored.pairs[key],cat.pairs[DATE].X);
    const conflict=await fetch(base+'/viewer/scenes.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:scenes.revision,scene})});assert.equal(conflict.status,409);
-   assert.equal((await fetch(base+'/viewer/assets/drawing.xlsx')).status,404);
+   assert.equal((await fetch(base+'/viewer/assets/drawing.pptx')).status,404);
    const update=second.slice();update[2].note='原生 HTTP 备注';writeFileSync(notePath,serializeNotes(update));
    assert.equal((await (await get('/viewer/cad-svg-catalog/0/2')).json()).time_descriptions[DATE],'原生 HTTP 备注');
-   assert.deepEqual(readFileSync(xlsx),workbook);assert.deepEqual(readdirSync(outside),[]);
-   assert.deepEqual(readdirSync(release).sort(),[name,'A_MACHINE','Z_MACHINE','drawing.xlsx','drawing.csv','drawing.json'].sort());
+   assert.deepEqual(readFileSync(pptx),workbook);assert.deepEqual(readdirSync(outside),[]);
+   assert.deepEqual(readdirSync(release).sort(),[name,'A_MACHINE','Z_MACHINE','drawing.pptx','drawing.csv','drawing.json'].sort());
    // Actual WebGL browser connected directly to the native Windows service.
    if(windows){
     const browser=await chromium.launch({headless:true,args:['--enable-webgl','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
     try{
      const page=await browser.newPage({viewport:{width:1200,height:800}});const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url);
      await page.waitForSelector('#fab-stage canvas');await page.waitForSelector('#subfab-stage canvas');
-     await page.waitForFunction(()=>['psd-reference','octave-reference'].every(id=>{const e=document.getElementById(id) as HTMLImageElement;return e?.complete&&e.naturalWidth>0;}));
+     assert.equal(await page.locator('.reference-frame img[src]').count(),0);
      const read=()=>page.evaluate(async()=>{const path='/viewer/cad_viewer.js';const {layers}=await import(path);const l=layers[0],group=l?.scene.children.find((c:any)=>c.userData.isWorkbookObjectGroup),texture=group?.children[0]?.material?.map;if(!texture?.isCanvasTexture)return null;const data=texture.image.getContext('2d').getImageData(0,0,1,1).data;return {r:data[0],g:data[1],version:texture.version};});
      let v=await read(),until=Date.now()+20000;while(!v&&Date.now()<until){await delay(100);v=await read();}assert.ok(v);
      const version=v.version;while(v.version===version&&Date.now()<until){await delay(100);v=(await read())!;}assert.ok(v.version>version,'native service must deliver animated GIF');assert.deepEqual(errors,[]);

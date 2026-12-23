@@ -1,9 +1,9 @@
 // @ts-nocheck
 // Ported from FACI-SVG-Compare 3f8bdcb935e48c49546f30450b1e7973460002df; incremental typing pending.
-// Linked Fab/Subfab Excel CAD viewer. Each picture starts at (0,0) in local XY.
+// Linked Fab/Subfab PowerPoint CAD viewer. Each picture starts at (0,0) in local XY.
 import * as THREE from 'three';
-import {startPageLifecycle} from './page_lifecycle.ts';
-import {parseSvgCalibration} from '../svg_calibration.ts';
+import {viewer} from './http_viewer.ts';
+import {checkReference,releaseReference} from './reference_manager.ts';
 import {installMarkerOverlay} from './svg_markers.ts';
 import {loadGifTexture,updateGifTextures} from './gif_texture.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -20,14 +20,14 @@ import {
   textboxFont, layoutTextboxText, textboxTextureResolution,
 } from './cad_ui.ts';
 
-startPageLifecycle();
+
 const EMU_TO_PX = 1 / 9525;
 export const layers = []; // read-only binding for browser integration tests
 const pointerStart = new WeakMap();
 let workbookName = '';
 function updateWorkbookTitle(name) {
   workbookName=name||'';
-  document.title=workbookName.replace(/\.xlsx$/i,'');
+  document.title=workbookName.replace(/\.pptx$/i,'');
 }
 document.title='';
 let syncing = false;
@@ -73,7 +73,7 @@ const legendMenu = document.getElementById('legend-context-menu');
 const overlaySelections = new Map();
 const overlayLoads = new Set();
 let colorCursor=0;
-let sceneStore={revision:null,scenes:[],pairs:{}};
+let sceneStore={revision:null,scenes:[]};
 let activeSceneId=null;
 let sceneSaveBusy=false;
 let restoringSavedScene=false;
@@ -213,7 +213,7 @@ function updateLayerOutlines(layer) {
 function makeThickSegments(positions,outline,layer) {
   const segments=cadOutlineSegments(positions);
   if(!segments.length) return [];
-  // Only the original XLSX RGB (or exact fill RGB for a missing border).
+  // Only the original PPTX RGB (or exact fill RGB for a missing border).
   // No contrast underlay, shading, or alternate color fallback.
   const material=new THREE.MeshBasicMaterial({
     color:parseInt(outline.color.slice(1),16),transparent:true,opacity:1,
@@ -350,7 +350,7 @@ function drawShape(layer,item,rectangles=[]) {
   const colors=item.colors || {};
   const fillColor=colorValue(colors.fill,kind==='textbox'?0xffffff:0x3599c3);
   const outline=cadOutlineSpec(item);
-  if(item.outline_status==='unresolved') console.warn('Unresolved XLSX outline:',layer.sheetName,item.name);
+  if(item.outline_status==='unresolved') console.warn('Unresolved PPTX outline:',layer.sheetName,item.name);
   const opacity=kind==='textbox'
     ? (colors.fill==='无/透明'?0:1)
     : colors.fill==='无/透明' ? 0.13 : 0.68;
@@ -361,7 +361,7 @@ function drawShape(layer,item,rectangles=[]) {
   let clickTarget;
   if(kind==='ellipse') {
     // Scale the unit disk's vertices, not its parent: the outline and
-    // picking mesh share the original local XLSX width/height and rotation.
+    // picking mesh share the original local PPTX width/height and rotation.
     const {rx,ry}=ellipseRadii(w,h);
     const ellipseGeometry=new THREE.CircleGeometry(1,72);
     ellipseGeometry.scale(rx,ry,1);
@@ -419,7 +419,7 @@ function drawShape(layer,item,rectangles=[]) {
       }
     }
   } else {
-    // Textboxes follow XLSX fill/outline colors; unrecognized shapes stay flat.
+    // Textboxes follow PPTX fill/outline colors; unrecognized shapes stay flat.
     clickTarget=new THREE.Mesh(new THREE.PlaneGeometry(w,h),mat);
     clickTarget.position.z=0.5;
     group.add(clickTarget);
@@ -468,7 +468,13 @@ function drawImage(layer,item,texture) {
   layer.scene.add(group);
 }
 
-async function loadCadTexture(url,contentType) {
+async function loadCadTexture(path,contentType) {
+  if(!path)return null;
+  const url=viewer.image(path);
+  try{return await decodeTexture(url,contentType);}
+  finally{if(url.startsWith('blob:')) URL.revokeObjectURL(url);}
+}
+async function decodeTexture(url,contentType) {
   if (!url) return null;
   if(contentType==='image/gif') {
     try {return await loadGifTexture(url);}
@@ -476,7 +482,7 @@ async function loadCadTexture(url,contentType) {
   }
   return new Promise(resolve=>{
     new THREE.TextureLoader().load(url,texture=>resolve(texture),undefined,error=>{
-      console.error('XLSX embedded picture could not be loaded:',url,error);
+      console.error('PPTX embedded picture could not be loaded:',url,error);
       resolve(null);
     });
   });
@@ -625,7 +631,7 @@ function showAxisSubmenu(layer,button,date,catalog) {
         }
       } catch(error) {
         console.error('Unable to switch SVG pair:',error);
-        item.title='SVG 图片载入失败，原图保持不变';
+        window.alert('无法添加测量曲线：'+error.message);
       } finally {refreshAxisChecks();}
     });
     if(!pair) item.title='当前没有匹配的 PSD 与 1-3-Octave 两张 SVG';
@@ -655,8 +661,7 @@ async function openContextMenu(layer,clientX,clientY,selectedObject) {
   menu.hidden=true;
   try {
     const index=layer.objects.indexOf(selectedObject);
-    const response=await fetch('./cad-svg-catalog/'+layer.layerIndex+'/'+index,
-                               {headers:{'X-CAD-Generation':String(workbookGeneration)},cache:'no-store'});
+    const response=await viewer.catalog(layer.layerIndex,index,workbookGeneration);
     if(!response.ok) {
       const detail=await response.json().catch(()=>({}));
       throw new Error(detail.error||'SVG catalog HTTP '+response.status);
@@ -941,18 +946,18 @@ function prefetchSvg(url) {
 // Original SVG sources are immutable, fetched once per URL (including
 // concurrent requests). No SVG is ever written back to assets/ or POSTed.
 const svgSourceCache=new Map();
-function originalSvg(url) {
-  if(!svgSourceCache.has(url)) {
-    const reading=fetch(url).then(response=>{
+function originalSvg(url,cache) {
+  if(!cache.has(url)) {
+    const reading=viewer.asset(url).then(response=>{
       if(!response.ok) throw new Error('SVG source HTTP '+response.status);
       return response.text();
     }).catch(error=>{
-      svgSourceCache.delete(url); // Permit a later retry.
+      cache.delete(url); // Permit a later retry.
       throw error;
     });
-    svgSourceCache.set(url,reading);
+    cache.set(url,reading);
   }
-  return svgSourceCache.get(url);
+  return cache.get(url);
 }
 
 function releaseColoredPair(pair) {
@@ -966,9 +971,9 @@ function overlayStyle({color,line}) {
   return {color,...line};
 }
 
-async function makeColoredPair(sourcePair,style) {
+async function makeColoredPair(sourcePair,style,cache=svgSourceCache) {
   const [psdMarkup,octaveMarkup]=await Promise.all([
-    originalSvg(sourcePair.psd),originalSvg(sourcePair.octave),
+    originalSvg(sourcePair.psd,cache),originalSvg(sourcePair.octave,cache),
   ]);
   const result={};
   try {
@@ -1007,48 +1012,65 @@ function mountReferencePair(overlay,pair,previews) {
   appendReferenceHistory(entry);
 }
 
+let activeReference;
+let operation=Promise.resolve();
+function enqueueChart(task) {
+  const pending=operation.then(task);
+  operation=pending.catch(()=>{});
+  return pending;
+}
+function installReference(ref) {
+  activeReference=ref;
+  for(const type of ['psd','octave']) {
+    const {url,width,height,calibration}=ref.charts[type];
+    applyReferenceImage(type,url,width,height);
+    const base=referenceImages.get(type);
+    base.markers=installMarkerOverlay(type,calibration,base.element,overlaySelections,markSceneSelectionChanged);
+  }
+}
+function clearReference() {
+  for(const [type,base] of referenceImages) {
+    base.markers.dispose();
+    base.element.removeAttribute('src');
+    base.element.style.display='none';
+    document.getElementById(type+'-placeholder').hidden=false;
+  }
+  referenceImages.clear();
+  releaseReference(activeReference);
+  activeReference=undefined;
+  colorCursor=0;
+}
+function forgetSource(pair) {
+  svgSourceCache.delete(pair.psd);
+  svgSourceCache.delete(pair.octave);
+}
 async function switchReferencePair(pair,key,label) {
-  // Internally dedupe by actual date as well as named shape and axis.
   if(!canAddOverlay(overlaySelections,overlayLoads,key)) return false;
   overlayLoads.add(key);
   try {
-    const overlay={key,label,color:nextLegendColor(colorCursor++),line:{lineWidth:2,lineStyle:'none'},marker:[]};
-    const previews=await makeColoredPair(pair,overlayStyle(overlay));
-    if(overlaySelections.has(key)) {
-      releaseColoredPair(previews);
-      return false;
-    }
-    mountReferencePair(overlay,pair,previews);
-    markSceneSelectionChanged();
-    fitSvgHeightToPane();
-    return true;
+    return await enqueueChart(async()=>{
+      if(overlaySelections.has(key))return false;
+      const folder=JSON.parse(key).folder;
+      const known=[...overlaySelections.keys()].some(k=>JSON.parse(k).folder===folder);
+      const ref=known?activeReference:await checkReference(viewer,folder,activeReference);
+      const overlay={key,label,color:nextLegendColor(colorCursor),line:{lineWidth:2,lineStyle:'none'},marker:[]};
+      let previews;
+      try {previews=await makeColoredPair(pair,overlayStyle(overlay));}
+      catch(error) {
+        if(ref!==activeReference)releaseReference(ref);
+        forgetSource(pair);
+        throw error;
+      }
+      if(!activeReference)installReference(ref);
+      mountReferencePair(overlay,pair,previews);
+      colorCursor++;
+      markSceneSelectionChanged();
+      fitSvgHeightToPane();
+      return true;
+    });
   } finally {
     overlayLoads.delete(key);
     refreshAxisChecks();
-  }
-}
-
-async function referenceImage(key,info) {
-  const placeholder=document.getElementById(key+'-placeholder');
-  if(!info?.available) return;
-  try {
-    const image=await prefetchSvg(info.url);
-    applyReferenceImage(key,image.url,image.width,image.height);
-    fitSvgHeightToPane();
-    const calibrationUrl=info.url.replace(/\.svg(?:\?|$)/i,'.json');
-    try {
-      const response=await fetch(calibrationUrl,{cache:'no-store'});
-      if(!response.ok) throw new Error('calibration JSON HTTP '+response.status);
-      const calibration=parseSvgCalibration(await response.json());
-      const base=referenceImages.get(key);
-      base.markers=installMarkerOverlay(key,calibration,base.element,overlaySelections,markSceneSelectionChanged);
-      fitSvgHeightToPane();
-    } catch(error) {
-      console.warn('SVG calibration metadata unavailable for '+key+':',error);
-    }
-  } catch(error) {
-    placeholder.textContent='SVG 资源加载失败';
-    console.error(error);
   }
 }
 
@@ -1070,7 +1092,8 @@ function appendReferenceHistory(entry) {
   clampFloatingLog();
 }
 
-function removeReferenceOverlay(key) {
+function removeReferenceOverlay(key) {return enqueueChart(()=>detachOverlay(key));}
+function detachOverlay(key) {
   const entry=overlaySelections.get(key);
   if(!entry) return;
   entry.psd.element.remove();
@@ -1082,7 +1105,11 @@ function removeReferenceOverlay(key) {
   refreshAxisChecks();
   releaseColoredPair(entry);
   legendMenu.hidden=true;
-  if(!overlaySelections.size) svgHistory.style.display='none';
+  forgetSource(entry.sourcePair);
+  if(!overlaySelections.size) {
+    svgHistory.style.display='none';
+    clearReference();
+  }
   fitSvgHeightToPane();
   clampFloatingLog();
 }
@@ -1128,14 +1155,14 @@ async function downloadLegendCsv(entry) {
   entry.downloading=true;
   const failures=[];
   try {
-    const result=await fetch('./csv-files?key='+encodeURIComponent(entry.overlay.key),{cache:'no-store'});
+    const result=await viewer.csv(entry.overlay.key);
     if(!result.ok) throw new Error('HTTP '+result.status);
     const {files}=await result.json();
     if(!files.length) {window.alert('未提供符合当前测点、时间和方向的测试文件');return;}
     for(const file of files) {
       let url;
       try {
-        const response=await fetch(file.url);
+        const response=await viewer.asset(file.url);
         if(!response.ok) throw new Error('HTTP '+response.status);
         url=URL.createObjectURL(await response.blob());
         const link=document.createElement('a');
@@ -1325,10 +1352,9 @@ function installFloatingLogDrag() {
 }
 installFloatingLogDrag();
 
-const sceneListTrigger=document.getElementById('scene-list-trigger');
+const scenePicker=document.getElementById('scene-picker');
 const sceneSaveTrigger=document.getElementById('scene-save-trigger');
-const sceneTreeWindow=document.getElementById('scene-tree-window');
-const sceneTreeHeader=document.getElementById('scene-tree-header');
+const sceneOptions=document.getElementById('scene-options');
 const sceneTreeList=document.getElementById('scene-tree-list');
 const sceneTreeStatus=document.getElementById('scene-tree-status');
 const sceneOperationLabel=document.getElementById('cad-operation-label');
@@ -1338,23 +1364,93 @@ const sceneNameInput=document.getElementById('scene-name-input');
 const sceneSaveError=document.getElementById('scene-save-error');
 const sceneSaveConfirm=document.getElementById('scene-save-confirm');
 
-async function refreshSceneStore() {
-  const response=await fetch('./scenes.json',{cache:'no-store'});
-  const data=await response.json();
-  if(!response.ok)throw new Error(response.status===400?'请检查 XLSX 同名场景文件的格式。':data.error);
-  sceneStore=data;
+const sceneHint=sceneOperationLabel.textContent;
+const sceneWidth=document.getElementById('scene-width');
+sceneWidth.textContent=sceneHint;
+let sceneRead=null;
+function updateSceneLabel() {
+  const active=sceneStore.scenes.find(s=>s.id===activeSceneId);
+  if(!active) activeSceneId=null;
+  sceneOperationLabel.textContent=active?.name??sceneHint;
+  sceneOperationLabel.title=active?.name??sceneHint;
+}
+function setSceneIndex(data) {
+  sceneRead=null;
+  if(sceneStore.revision===data.revision) return;
+  const scenes=data.scenes.map(({id,name})=>({id,name}));
+  sceneStore={revision:data.revision,scenes};
+  // Let the browser measure the actual glyphs, including fallback fonts.
+  sceneWidth.textContent=[sceneHint,...scenes.map(s=>s.name)].join('\n');
+  updateSceneLabel();
   renderSceneTree();
+}
+function refreshSceneStore() {
+  if(sceneRead) return sceneRead;
+  const read=viewer.sceneList().then(async response=>{
+    const data=await response.json();
+    if(sceneRead!==read) return;
+    if(!response.ok) throw new Error(data.error||'请检查 PPTX 同名场景文件的格式。');
+    setSceneIndex(data);
+  }).finally(()=>{if(sceneRead===read) sceneRead=null;});
+  sceneRead=read;
+  return read;
 }
 
 function markSceneSelectionChanged() {
-  if(restoringSavedScene) return;
+  if(restoringSavedScene || !activeSceneId) return;
   activeSceneId=null;
-  sceneOperationLabel.textContent='滚轮缩放·右键拖动平移·左键拖动旋转';
-  sceneOperationLabel.title='滚轮缩放·右键拖动平移·左键拖动旋转';
-  renderSceneTree();
+  updateSceneLabel();
+  sceneTreeList.querySelector('[aria-selected="true"]')?.setAttribute('aria-selected','false');
+}
+
+const sceneMenu=document.getElementById('scene-context-menu');
+let renameTarget=null;
+function hideSceneMenu() {
+  sceneMenu.hidden=true;
+}
+document.addEventListener('pointerdown',event=>{
+  if(sceneMenu.contains(event.target)) return;
+  hideSceneMenu();
+  if(!scenePicker.contains(event.target) && sceneSaveBackdrop.hidden) collapseScenes();
+});
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape' || !sceneSaveBackdrop.hidden) return;
+  if(!sceneMenu.hidden) hideSceneMenu();
+  else if(!sceneOptions.hidden) {
+    collapseScenes();
+    sceneOperationLabel.focus();
+  }
+});
+sceneTreeList.addEventListener('scroll',hideSceneMenu);
+window.addEventListener('resize',hideSceneMenu);
+
+function showSceneMenu(event,scene) {
+  const target={...scene,revision:sceneStore.revision};
+  event.preventDefault();
+  if(sceneSaveBusy || !sceneSaveBackdrop.hidden) return;
+  closeContextMenus();
+  const pane=document.getElementById('cad-pane'),bounds=pane.getBoundingClientRect();
+  sceneMenu.hidden=false;
+  sceneMenu.style.left=Math.max(0,Math.min((event.clientX-bounds.left)/pageZoom,
+    pane.clientWidth-sceneMenu.offsetWidth))+'px';
+  sceneMenu.style.top=Math.max(0,Math.min((event.clientY-bounds.top)/pageZoom,
+    pane.clientHeight-sceneMenu.offsetHeight))+'px';
+  document.getElementById('scene-pin').onclick=()=>{
+    hideSceneMenu();
+    void persistScene('pin',target);
+  };
+  document.getElementById('scene-rename').onclick=()=>{
+    hideSceneMenu();
+    openSceneSaveDialog(target);
+  };
+  document.getElementById('scene-delete').onclick=()=>{
+    hideSceneMenu();
+    void persistScene('delete',target);
+  };
 }
 
 function renderSceneTree() {
+  hideSceneMenu();
   sceneTreeList.replaceChildren();
   if(!sceneStore.scenes.length) {
     const empty=document.createElement('div');
@@ -1370,56 +1466,33 @@ function renderSceneTree() {
     button.setAttribute('role','treeitem');
     button.setAttribute('aria-selected',String(scene.id===activeSceneId));
     button.textContent=scene.name;
+    button.setAttribute('aria-haspopup','menu');
+    button.addEventListener('contextmenu',event=>showSceneMenu(event,scene));
     button.addEventListener('click',()=>{void activateSavedScene(scene.id);});
     sceneTreeList.append(button);
   }
 }
 
-function clampSceneTreeWindow() {
-  if(sceneTreeWindow.hidden) return;
-  const pane=document.getElementById('cad-pane');
-  sceneTreeWindow.style.left=Math.max(0,Math.min(parseFloat(sceneTreeWindow.style.left)||12,
-    Math.max(0,pane.clientWidth-sceneTreeWindow.offsetWidth)))+'px';
-  sceneTreeWindow.style.top=Math.max(0,Math.min(parseFloat(sceneTreeWindow.style.top)||56,
-    Math.max(0,pane.clientHeight-sceneTreeWindow.offsetHeight)))+'px';
+function collapseScenes() {
+  hideSceneMenu();
+  sceneOptions.hidden=true;
+  sceneOperationLabel.setAttribute('aria-expanded','false');
 }
 
-function installSceneTreeDrag() {
-  const pane=document.getElementById('cad-pane');
-  let drag=null;
-  sceneTreeHeader.addEventListener('pointerdown',event=>{
-    if(event.button!==0 || event.target.closest('button')) return;
-    const bounds=pane.getBoundingClientRect(),rect=sceneTreeWindow.getBoundingClientRect();
-    const left=(rect.left-bounds.left)/pageZoom,top=(rect.top-bounds.top)/pageZoom;
-    drag={pointer:event.pointerId,x:event.clientX,y:event.clientY,left,top};
-    sceneTreeHeader.setPointerCapture(event.pointerId);
-    event.preventDefault();
-  });
-  sceneTreeHeader.addEventListener('pointermove',event=>{
-    if(!drag || drag.pointer!==event.pointerId) return;
-    sceneTreeWindow.style.left=Math.max(0,Math.min(drag.left+(event.clientX-drag.x)/pageZoom,
-      pane.clientWidth-sceneTreeWindow.offsetWidth))+'px';
-    sceneTreeWindow.style.top=Math.max(0,Math.min(drag.top+(event.clientY-drag.y)/pageZoom,
-      pane.clientHeight-sceneTreeWindow.offsetHeight))+'px';
-  });
-  for(const name of ['pointerup','pointercancel','lostpointercapture'])
-    sceneTreeHeader.addEventListener(name,()=>{drag=null;});
-}
-installSceneTreeDrag();
-
-async function openSceneTree() {
-  sceneTreeWindow.hidden=false;
-  sceneTreeList.replaceChildren();
-  sceneTreeStatus.textContent='';
+sceneOperationLabel.addEventListener('click',async()=>{
+  if(!sceneOptions.hidden) return collapseScenes();
+  closeContextMenus();
+  sceneOperationLabel.setAttribute('aria-expanded','true');
+  // Reveal existing rows immediately. A background read only replaces changed lists.
+  sceneOptions.hidden=false;
+  sceneTreeStatus.textContent=sceneStore.revision?'':'正在读取场景…';
   try {
     await refreshSceneStore();
+    if(sceneTreeStatus.textContent==='正在读取场景…') sceneTreeStatus.textContent='';
   } catch(error) {
     sceneTreeStatus.textContent='无法读取场景列表：'+error.message;
   }
-  clampSceneTreeWindow();
-}
-sceneListTrigger.addEventListener('click',()=>{void openSceneTree();});
-document.getElementById('scene-tree-close').addEventListener('click',()=>{sceneTreeWindow.hidden=true;});
+});
 
 function sceneCoordinateFrame() {
   const width=Math.max(1,sceneBounds.maxX-sceneBounds.minX);
@@ -1482,26 +1555,36 @@ function captureSceneOverlays() {
   });
 }
 
-async function restoreSceneOverlays(scene) {
+async function restoreSceneOverlays(scene,pairs) {
   // Fetch and color every saved pair before replacing the current scene.
   // A missing file or malformed SVG therefore leaves the current view intact.
-  const prepared=[];
-  const {pairs}=sceneStore;
+  const prepared=[],checked=new Set(),sources=new Map();
+  let reference;
   try {
     for(const saved of scene.overlays) {
       const pair=pairs[saved.key];
       if(!pair)throw new Error('找不到图例对应的 SVG 文件：'+saved.label);
-      const previews=await makeColoredPair(pair,overlayStyle(saved));
+      const folder=JSON.parse(saved.key).folder;
+      if(!checked.has(folder)){
+        reference=await checkReference(viewer,folder,reference);
+        checked.add(folder);
+      }
+      const previews=await makeColoredPair(pair,overlayStyle(saved),sources);
       // Edits must not change the saved scene before the next explicit save.
       prepared.push({overlay:structuredClone(saved),pair,previews});
     }
   } catch(error) {
-    for(const item of prepared) releaseColoredPair(item.previews);
+    releaseReference(reference);
+    for(const item of prepared) {
+      releaseColoredPair(item.previews);
+    }
     throw error;
   }
   restoringSavedScene=true;
   try {
-    for(const key of [...overlaySelections.keys()]) removeReferenceOverlay(key);
+    for(const key of [...overlaySelections.keys()]) detachOverlay(key);
+    for(const [url,source] of sources)svgSourceCache.set(url,source);
+    if(reference) installReference(reference);
     colorCursor=0;
     for(const {overlay,pair,previews} of prepared) {
       mountReferencePair(overlay,pair,previews);
@@ -1514,38 +1597,48 @@ async function restoreSceneOverlays(scene) {
   }
 }
 
-async function activateSavedScene(id) {
-  const scene=sceneStore.scenes.find(item=>item.id===id);
-  if(!scene) return;
+function activateSavedScene(id){return enqueueChart(()=>applyScene(id));}
+async function applyScene(id) {
   sceneTreeStatus.textContent='';
-  sceneListTrigger.disabled=true;
+  sceneOperationLabel.disabled=true;
   try {
-    await restoreSceneOverlays(scene);
+    const response=await viewer.scenes();
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'无法读取场景');
+    setSceneIndex(data);
+    const scene=data.scenes.find(item=>item.id===id);
+    if(!scene) throw new Error('场景已被删除');
+    await restoreSceneOverlays(scene,data.pairs);
     restoreSceneView(scene.view);
     activeSceneId=scene.id;
-    sceneOperationLabel.textContent=scene.name;
-    sceneOperationLabel.title=scene.name;
+    updateSceneLabel();
     renderSceneTree();
-    sceneTreeWindow.hidden=true;
+    collapseScenes();
   } catch(error) {
     sceneTreeStatus.textContent='场景载入失败：'+error.message;
   } finally {
-    sceneListTrigger.disabled=false;
+    sceneOperationLabel.disabled=false;
   }
 }
 
-function openSceneSaveDialog() {
+function openSceneSaveDialog(target=null) {
+  if(sceneSaveBusy) return;
+  renameTarget=target;
+  sceneSaveForm.setAttribute('aria-label',target?'重命名场景':'保存场景');
+  sceneSaveConfirm.textContent=target?'重命名':'保存';
+  sceneNameInput.placeholder=target?'输入新场景名':'设置待保存场景名';
+  sceneNameInput.setAttribute('aria-label',sceneNameInput.placeholder);
   sceneSaveError.textContent='';
-  sceneNameInput.value='';
+  sceneNameInput.value=target?.name??'';
   sceneSaveBackdrop.hidden=false;
-  sceneNameInput.focus();
+  sceneNameInput.select();
 }
 function closeSceneSaveDialog() {
   if(sceneSaveBusy) return;
   sceneSaveBackdrop.hidden=true;
   sceneSaveError.textContent='';
 }
-sceneSaveTrigger.addEventListener('click',openSceneSaveDialog);
+sceneSaveTrigger.addEventListener('click',()=>{collapseScenes();openSceneSaveDialog();});
 document.getElementById('scene-save-cancel').addEventListener('click',closeSceneSaveDialog);
 sceneSaveBackdrop.addEventListener('pointerdown',event=>{
   if(event.target===sceneSaveBackdrop) closeSceneSaveDialog();
@@ -1554,9 +1647,10 @@ document.addEventListener('keydown',event=>{
   if(event.key==='Escape' && !sceneSaveBackdrop.hidden) closeSceneSaveDialog();
 });
 
-async function persistCurrentScene() {
+async function persistScene(action,target) {
+  const direct=action==='pin'||action==='delete';
   const name=sceneNameInput.value.trim();
-  if(!name) {
+  if(!direct && !name) {
     sceneSaveError.textContent='请输入场景名称';
     sceneNameInput.focus();
     return;
@@ -1566,33 +1660,24 @@ async function persistCurrentScene() {
   sceneSaveConfirm.disabled=true;
   try {
     if(!sceneStore.revision) await refreshSceneStore();
-    const scene={
-      name,
-      view:captureSceneView(),
-      overlays:captureSceneOverlays(),
-    };
-    const response=await fetch('./scenes.json',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      cache:'no-store',
-      body:JSON.stringify({revision:sceneStore.revision,scene}),
-    });
+    sceneTreeStatus.textContent='';
+    const mutation=target
+      ? {edit:direct?{action,id:target.id}:{action,id:target.id,name}}
+      : {scene:{name,view:captureSceneView(),overlays:captureSceneOverlays()}};
+    const response=await viewer.scenes({revision:target?.revision??sceneStore.revision,...mutation});
     const result=await response.json();
     if(!response.ok) {
       if(response.status===409) await refreshSceneStore();
       throw new Error(result.error||'保存场景失败，HTTP '+response.status);
     }
-    sceneStore=result;
-    const saved=sceneStore.scenes.find(item=>
-      item.name.trim().toLowerCase()===name.toLowerCase());
-    activeSceneId=saved.id;
-    sceneOperationLabel.textContent=saved.name;
-    sceneOperationLabel.title=saved.name;
-    renderSceneTree();
+    if(!target) activeSceneId=result.scenes.find(item=>
+      item.name.toLowerCase()===name.toLowerCase()).id;
+    setSceneIndex(result);
+    if(action==='pin') sceneTreeList.scrollTop=0;
     sceneSaveBackdrop.hidden=true;
     sceneSaveError.textContent='';
   } catch(error) {
-    sceneSaveError.textContent=error.message;
+    (direct?sceneTreeStatus:sceneSaveError).textContent=error.message;
   } finally {
     sceneSaveBusy=false;
     sceneSaveConfirm.disabled=false;
@@ -1600,7 +1685,7 @@ async function persistCurrentScene() {
 }
 sceneSaveForm.addEventListener('submit',event=>{
   event.preventDefault();
-  void persistCurrentScene();
+  void persistScene(renameTarget?'rename':'save',renameTarget);
 });
 
 function installSplitter(id,direction,callback) {
@@ -1789,11 +1874,6 @@ async function applyWorkbookUpdate(data) {
   workbookGeneration=data.generation??workbookGeneration;
   updateWorkbookTitle(data.workbook);
   showWorkbookWarning(data.reload_warning);
-  for(const key of ['psd','octave']) {
-    const info=data.reference_svgs?.[key];
-    if(info?.available && referenceImages.get(key)?.url!==info.url)
-      referenceImage(key,info);
-  }
 }
 function watchWorkbook(initialRevision) {
   let appliedRevision=initialRevision;
@@ -1803,13 +1883,13 @@ function watchWorkbook(initialRevision) {
   const poll=async()=>{
     if(stopped) return;
     try {
-      const response=await fetch('./workbook-status.json',{cache:'no-store'});
-      if(!response.ok) throw new Error('Workbook status HTTP '+response.status);
+      const response=await viewer.status();
+      if(!response.ok) throw new Error('PPTX status HTTP '+response.status);
       const status=await response.json();
       if(stopped) return;
       showWorkbookWarning(status.reload_warning);
       if(!status.reload_warning && status.content_revision!==appliedRevision) {
-        const manifestResponse=await fetch('./cad-layout.json',{cache:'no-store'});
+        const manifestResponse=await viewer.layout();
         if(!manifestResponse.ok) throw new Error('CAD layout HTTP '+manifestResponse.status);
         const data=await manifestResponse.json();
         if(stopped) return;
@@ -1821,7 +1901,7 @@ function watchWorkbook(initialRevision) {
         }
       }
     } catch(error) {
-      if(!stopped) showWorkbookWarning('暂时无法检查 XLSX 更新，将自动重试');
+      if(!stopped) showWorkbookWarning('暂时无法检查 PPTX 更新，将自动重试');
     } finally {
       if(!stopped) timer=setTimeout(poll,WORKBOOK_POLL_MS);
     }
@@ -1830,14 +1910,14 @@ function watchWorkbook(initialRevision) {
 }
 async function initialize() {
   try {
-    const response=await fetch('./cad-layout.json',{cache:'no-store'});
-    if(!response.ok) throw new Error('CAD layout HTTP '+response.status);
+    const response=await viewer.layout();
+    if(!response.ok) throw new Error((await response.json()).error||'CAD layout HTTP '+response.status);
     const data=await response.json();
     workbookGeneration=data.generation??0;
     showWorkbookWarning(data.reload_warning);
     updateWorkbookTitle(data.workbook);
 
-    // XLSX image anchors supply the origin, size and displayed aspect.
+    // PPTX background bounds supply the origin, size and displayed aspect.
     // Decoded pixels are texture data only; never use them to rescale geometry.
     const layerImages=data.layers.map(src=>
       src?.objects?.find(item=>item.type==='image') || null);
@@ -1868,9 +1948,7 @@ async function initialize() {
     }
     collectPictureBounds();
     initialFit();
-    referenceImage('psd',data.reference_svgs?.psd);
-    referenceImage('octave',data.reference_svgs?.octave);
-    // The scene store is independent of the XLSX manifest and survives reloads.
+    // The scene store is independent of the PPTX manifest and survives reloads.
     void refreshSceneStore().catch(error=>{
       sceneTreeStatus.textContent='无法读取场景文件：'+error.message;
     });
@@ -1878,6 +1956,7 @@ async function initialize() {
     if(Number.isInteger(data.content_revision)) watchWorkbook(data.content_revision);
     return true;
   } catch(error) {
+    showWorkbookWarning('工程打开失败：'+error.message);
     console.error('CAD layout failed:',error);
     return false;
   }
@@ -1885,7 +1964,7 @@ async function initialize() {
 
 let firstSceneReady=false,firstFrameReported=false;
 const moduleStarted=performance.now();
-initialize().then(ok=>{firstSceneReady=ok;});
+viewer.start().then(initialize).then(ok=>{firstSceneReady=ok;});
 function reportFirstFrame(){
  if(firstFrameReported||!firstSceneReady)return;
  firstFrameReported=true;
@@ -1899,7 +1978,7 @@ function reportFirstFrame(){
   navigation_response:navigation?Math.round(navigation.responseEnd-navigation.startTime):0
  };
  console.log('[FACI PERF] browser first_webgl_frame: '+metric.first_webgl_frame+' ms; module_to_frame: '+Math.round(performance.now()-moduleStarted)+' ms');
- void fetch('./performance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(metric),cache:'no-store'}).then(response=>{if(!response.ok)throw Error('HTTP '+response.status);console.log('[FACI PERF] browser metrics acknowledged');}).catch(error=>console.warn('[FACI PERF] browser metrics failed:',error));
+ void viewer.profile?.(metric).then(response=>{if(!response.ok)throw Error('HTTP '+response.status);console.log('[FACI PERF] browser metrics acknowledged');}).catch(error=>console.warn('[FACI PERF] browser metrics failed:',error));
 }
 function animate() {
   requestAnimationFrame(animate);

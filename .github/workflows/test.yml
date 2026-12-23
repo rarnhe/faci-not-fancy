@@ -28,6 +28,13 @@ jobs:
         run: npx playwright install chromium
       - run: npm test
         if: always()
+      - name: Upload offline HTML
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: FACInotFancy-HTML
+          path: dist/FACInotFancy.html
+          if-no-files-found: error
       - name: Upload Windows standalone release
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

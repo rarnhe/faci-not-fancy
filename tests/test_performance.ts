@@ -35,33 +35,22 @@ test('native Base64 resources pass through unchanged to COM',()=>{
  const payload={
   script:base64(utf8('export const cad=true;')),
   html:base64(utf8('<!doctype html><title></title>')),
-  psd:base64(utf8('<svg id="psd"/>')),
-  octave:'',
-  psdJson:base64(utf8('{"axes":{"x":{"type":"log"}}}')),
-  octaveJson:''
  };
  const resources=createLazyBrowserResources(payload);
  try{
   const app=createCoreApplication(root,createNodeFilePort(),createNodeXmlPort(),resources);
-  const manifest=app.state.getManifest();
-  assert.equal(manifest.reference_svgs.psd.available,true);
-  assert.equal(manifest.reference_svgs.octave.available,false);
   assert.equal(sent.length,0);
   const request=(url:string)=>app.handle({method:'GET',url,headers:{host:'127.0.0.1'},body:[]});
   assert.equal(utf8Text(payloadBytes(request('/viewer/index.html').body)),'<!doctype html><title></title>');
   assert.equal(utf8Text(payloadBytes(request('/viewer/index.html').body)),'<!doctype html><title></title>');
   assert.equal(utf8Text(payloadBytes(request('/viewer/cad_viewer.js').body)),'export const cad=true;');
   assert.equal(utf8Text(payloadBytes(request('/viewer/cad_viewer.js').body)),'export const cad=true;');
-  assert.equal(utf8Text(payloadBytes(request('/viewer/assets/PSD_base.svg').body)),'<svg id="psd"/>');
-  assert.equal(utf8Text(payloadBytes(request('/viewer/assets/PSD_base.svg').body)),'<svg id="psd"/>');
-  assert.equal(request('/viewer/assets/1-3-Octave_base.svg').status,404);
-  assert.equal(utf8Text(payloadBytes(request('/viewer/assets/PSD_base.json').body)),'{"axes":{"x":{"type":"log"}}}');
-  assert.equal(request('/viewer/assets/1-3-Octave_base.json').status,404);
-  for(const [url,encoded] of [['/viewer/index.html',payload.html],['/viewer/cad_viewer.js',payload.script],['/viewer/assets/PSD_base.svg',payload.psd],['/viewer/assets/PSD_base.json',payload.psdJson]]){
+  assert.equal(request('/viewer/assets/PSD_base.svg').status,404);
+  for(const [url,encoded] of [['/viewer/index.html',payload.html],['/viewer/cad_viewer.js',payload.script]]){
    const response=request(url);assert.deepEqual(response.body,{kind:'base64',data:encoded});
    sendResponse({SendBase64(_status:number,data:string){sent.push(data);return true;}},response);
   }
-  assert.deepEqual(sent,[payload.html,payload.script,payload.psd,payload.psdJson]);
+  assert.deepEqual(sent,[payload.html,payload.script]);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 
@@ -79,7 +68,7 @@ test('browser profiling reports only valid same-origin and bounded metrics',()=>
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 
-test('Node startup profile reports XLSX read, ZIP, parse, notes and HTTP-ready stages',()=>{
+test('Node startup profile reports PPTX read, ZIP, parse, notes and HTTP-ready stages',()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-profile-node-')),lines:string[]=[];
  try{
   prepare(root);
@@ -90,7 +79,7 @@ test('Node startup profile reports XLSX read, ZIP, parse, notes and HTTP-ready s
    serve(_port,_handler,ready){ready(8765);},open(){},log(){},diagnostics
   });
   assert.equal(out,'OK');
-  for(const phase of ['arguments.parse','workspace.select','xlsx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','xlsx.parse','notes.sync','http.listen'])
+  for(const phase of ['arguments.parse','workspace.select','pptx.read','zip.unpack','zip.open','zip.entries.enumerate','zip.entry.read','zip.entry.inflate','zip.entry.decode','zip.entry.crc32','zip.entry.count','zip.bytes.compressed','zip.bytes.uncompressed','pptx.parse','notes.sync','http.listen'])
    assert.ok(lines.some(line=>line.includes(' '+phase+':')),phase+' missing from '+lines.join('\n'));
  }finally{rmSync(root,{recursive:true,force:true});}
 });
@@ -104,7 +93,7 @@ function zipFixture(name:string,content:string){
  return Buffer.concat([local,central,end]);
 }
 test('ZIP profiling separates directory, member read, inflate, decode, CRC and byte counters',()=>{
- const name='xl/worksheets/sheet1.xml',content='<worksheet><sheetData><row r="1"/></sheetData></worksheet>',archive=zipFixture(name,content);
+ const name='ppt/slides/slide1.xml',content='<sld><cSld><spTree/></cSld></sld>',archive=zipFixture(name,content);
  const lines:{name:string;elapsed:number;unit?:string}[]=[];
  const profile={record(name:string,elapsed:number){lines.push({name,elapsed,unit:'ms'});},recordValue(name:string,value:number,unit:string){lines.push({name,elapsed:value,unit});}};
  const entries=unzipPackage(archive,profile);
