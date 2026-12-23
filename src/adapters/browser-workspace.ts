@@ -27,13 +27,17 @@ export async function openWorkspace(): Promise<Directory> {
   button.id = 'open-project';
   button.className = 'scene-trigger';
   button.type = 'button';
-  button.textContent = '📂';
+  button.innerHTML = `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"
+    fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 18V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v2"/>
+    <path d="M2 18l2.5-7H23l-2.6 7.5A2 2 0 0 1 18.5 20H4a2 2 0 0 1-2-2Z"/>
+  </svg>`;
   function projectLabel(label: string) {
     button.title = label;
     button.setAttribute('aria-label', label);
   }
   projectLabel('打开工程');
-  const triggers = ['scene-list-trigger', 'scene-save-trigger'].map(
+  const triggers = ['cad-operation-label', 'scene-save-trigger'].map(
     (id) => document.getElementById(id) as HTMLButtonElement,
   );
   for (const trigger of triggers) trigger.disabled = true;

@@ -9,18 +9,20 @@ const instructions='滚轮缩放·右键拖动平移·左键拖动旋转';
 async function checkToolbar(page:Page,label:string,project?:string){
  const {items,center,folder}=await page.evaluate(()=>{
   const pane=document.getElementById('cad-pane')!.getBoundingClientRect();
-  const items=Array.from(document.querySelectorAll('#cad-toolbar > *'),el=>{
+  const items=Array.from(document.querySelectorAll('#cad-toolbar > button,#cad-operation-label'),el=>{
    const {left,right,top,height}=el.getBoundingClientRect();
-   return {left,right,top,height,text:el.textContent};
+   return {left,right,top,height,text:el.textContent?.trim()};
   });
   const button=document.getElementById('open-project');
-  return {items,center:(pane.left+pane.right)/2,folder:button&&[button.title,button.getAttribute('aria-label')]};
+  const icon=button?.querySelector('svg');
+  return {items,center:(pane.left+pane.right)/2,folder:button&&[button.title,button.getAttribute('aria-label'),icon?.getAttribute('stroke'),icon?.getAttribute('fill')]};
  });
- assert.deepEqual(items.map(x=>x.text),project?['↺','📂',label,'★','☆']:['↺',label,'★','☆']);
- assert.deepEqual(folder,project?[project,project]:null);
+ assert.deepEqual(items.map(x=>x.text),project?['↺','',label,'☆']:['↺',label,'☆']);
+ assert.deepEqual(folder,project?[project,project,'currentColor','none']:null);
  assert.ok(items.every((x,i)=>x.height===36&&x.top===items[0].top&&(!i||x.left>items[i-1].right)));
- const middle=items[items.length-3];
- assert.ok(Math.abs((middle.left+middle.right)/2-center)<0.1);
+ const save=items[items.length-1],picker=items[items.length-2];
+ assert.equal(save.left-picker.right,6);
+ assert.equal(await page.locator('#scene-tree-window,#scene-list-trigger').count(),0);
  assert.ok(Math.abs((items[0].left+items[items.length-1].right)/2-center)<0.1);
 }
 
@@ -428,10 +430,11 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    assert.equal(await page.locator('.reference-overlay-image').count(),2);
    await page.setViewportSize({width:1180,height:740});
    await page.reload();
-   await page.locator('#scene-list-trigger').click();
+   await page.locator('#cad-operation-label').click();
    await page.locator('.scene-tree-item').filter({hasText:'对比'}).click();
    await markers.nth(3).waitFor();
    await checkToolbar(page,'对比');
+   assert.equal(await page.locator('#cad-operation-label').getAttribute('aria-expanded'),'false');
    assert.equal(await lines.first().textContent(),'测点 X');
    assert.deepEqual(await colors(),[green,red,green,red]);
    await checkPosition();
@@ -445,13 +448,22 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    assert.deepEqual(savedAgain.overlays[1],scene.overlays[1]);
 
    await save('第二项');
-   await page.locator('#scene-list-trigger').click();
+   await page.locator('#cad-operation-label').click();
    const rows=page.locator('.scene-tree-item'),sceneMenu=page.locator('#scene-context-menu');
+   const picker=page.locator('#cad-operation-label'),options=page.locator('#scene-options');
+   await rows.nth(1).waitFor();
+   assert.equal(await picker.getAttribute('aria-expanded'),'true');
+   const header=await picker.boundingBox(),list=await options.boundingBox();
+   assert.ok(header&&list);
+   assert.equal(header.x,list.x);
+   assert.equal(header.width,list.width);
+   assert.equal(header.y+header.height,list.y);
    const stored=()=>JSON.parse(readFileSync(join(root,'drawing.json'),'utf8')).scenes;
    await rows.first().click({button:'right'});
    assert.deepEqual(await sceneMenu.locator('button').allTextContents(),['置顶','重命名']);
    await page.keyboard.press('Escape');
    assert.ok(await sceneMenu.isHidden());
+   assert.ok(await options.isVisible());
    await rows.first().click({button:'right'});
    await sceneMenu.getByText('重命名').click();
    const input=page.locator('#scene-name-input');
@@ -473,7 +485,7 @@ test('SVG markers follow the picked legend across zoom, recoloring, removal and 
    await page.locator('#scene-save-backdrop').waitFor({state:'hidden'});
    assert.equal(await page.locator('#cad-operation-label').textContent(),'当前场景');
    await page.reload();
-   await page.locator('#scene-list-trigger').click();
+   await page.locator('#cad-operation-label').click();
    await rows.nth(1).waitFor();
    assert.deepEqual(await rows.allTextContents(),['当前场景','改名后']);
    assert.deepEqual(errors,[]);
@@ -555,14 +567,14 @@ test('references are lazy, checked once per active folder, and released with the
   assert.deepEqual(Object.keys(saved).sort(),['created_at','id','name','overlays','updated_at','view']);
   await select(1);await count(2);
   writeFileSync(join(root,'A_MACHINE',referenceNames[0]),'changed');
-  await page.locator('#scene-list-trigger').click();
+  await page.locator('#cad-operation-label').click();
   const start=reads.length;
   await page.locator('.scene-tree-item').click();
   await page.locator('#scene-tree-status').filter({hasText:'不一致'}).waitFor();
   assert.equal(reads.length-start,8);
   assert.equal(await lines.count(),2);
   assert.equal(await page.locator('#psd-reference').getAttribute('src'),first);
-  await page.locator('#scene-tree-close').click();
+  await page.locator('#cad-operation-label').click();
   await select(0,'Y');await count(1);
   await select(0);await count(0);
   assert.equal(await page.locator('svg.calibration-overlay,.reference-frame img[src]').count(),0);
@@ -619,7 +631,10 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
   await page.locator('#open-project').click();
   await page.waitForFunction(()=>document.title==='drawing');
   assert.match(readFileSync(join(root,'drawing.csv'),'utf8'),/Z_MACHINE/);
+  await page.locator('#cad-operation-label').click();
+  await page.locator('.scene-tree-empty').waitFor();
   await page.locator('#scene-save-trigger').click();
+  assert.ok(await page.locator('#scene-options').isHidden());
   await page.locator('#scene-name-input').fill('离线');
   await page.locator('#scene-save-confirm').click();
   await page.waitForFunction(()=>document.getElementById('scene-save-backdrop')!.hidden ||
@@ -628,7 +643,7 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
   assert.equal(await page.locator('#scene-save-backdrop').isHidden(),true);
   const read=()=>JSON.parse(readFileSync(join(root,'drawing.json'),'utf8'));
   assert.equal(read().scenes[0].name,'离线');
-  await page.locator('#scene-list-trigger').click();
+  await page.locator('#cad-operation-label').click();
   await page.locator('.scene-tree-item').click({button:'right'});
   await page.locator('#scene-rename').click();
   await page.locator('#scene-name-input').fill('离线改名');
@@ -642,13 +657,23 @@ test('standalone file HTML reads a selected deck, writes notes and scenes withou
    label:axis,color:'#E41A1C',line:{lineWidth:2,lineStyle:'none'},marker:[{type:'psd',x:15,y:50}]
   }));
   writeFileSync(join(root,'drawing.json'),JSON.stringify(doc));
-  await page.locator('#scene-tree-close').click();
-  await page.locator('#scene-list-trigger').click();
+  await page.locator('#cad-operation-label').click();
+  assert.ok(await page.locator('#scene-options').isHidden());
+  await page.locator('#cad-operation-label').click();
   await page.locator('.scene-tree-item').click();
   await page.locator('.reference-log-line').nth(1).waitFor();
   assert.equal(await page.locator('.calibration-marker').count(),2);
   await page.setViewportSize({width:360,height:760});
   await checkToolbar(page,'离线改名','切换工程');
+  const toggle=page.locator('#cad-operation-label');
+  await toggle.click();
+  await page.locator('.scene-tree-item').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  await toggle.click();
+  await page.locator('.scene-tree-item').waitFor();
+  await page.locator('#reset-view').click();
+  assert.ok(await page.locator('#scene-options').isHidden());
   assert.equal(await page.evaluate(()=>(window as any).picks),1);
   assert.deepEqual(issues,[]);
  }finally{await browser.close();rmSync(root,{recursive:true,force:true});}
@@ -688,7 +713,7 @@ test('Chromium directory handles write both sidecars and reopen via IndexedDB',a
   assert.equal(JSON.parse(files[1]).scenes[0].name,'浏览器文件流');
   await page.reload();
   await page.waitForFunction(()=>document.title==='real');
-  await page.locator('#scene-list-trigger').click();
+  await page.locator('#cad-operation-label').click();
   await page.locator('.scene-tree-item').filter({hasText:'浏览器文件流'}).waitFor();
  }finally{await browser.close();}
 });

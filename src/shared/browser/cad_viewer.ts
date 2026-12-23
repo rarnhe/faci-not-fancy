@@ -1352,10 +1352,9 @@ function installFloatingLogDrag() {
 }
 installFloatingLogDrag();
 
-const sceneListTrigger=document.getElementById('scene-list-trigger');
+const scenePicker=document.getElementById('scene-picker');
 const sceneSaveTrigger=document.getElementById('scene-save-trigger');
-const sceneTreeWindow=document.getElementById('scene-tree-window');
-const sceneTreeHeader=document.getElementById('scene-tree-header');
+const sceneOptions=document.getElementById('scene-options');
 const sceneTreeList=document.getElementById('scene-tree-list');
 const sceneTreeStatus=document.getElementById('scene-tree-status');
 const sceneOperationLabel=document.getElementById('cad-operation-label');
@@ -1387,10 +1386,17 @@ function hideSceneMenu() {
   sceneMenu.hidden=true;
 }
 document.addEventListener('pointerdown',event=>{
-  if(!sceneMenu.contains(event.target)) hideSceneMenu();
+  if(sceneMenu.contains(event.target)) return;
+  hideSceneMenu();
+  if(!scenePicker.contains(event.target) && sceneSaveBackdrop.hidden) collapseScenes();
 });
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape') hideSceneMenu();
+  if(event.key!=='Escape' || !sceneSaveBackdrop.hidden) return;
+  if(!sceneMenu.hidden) hideSceneMenu();
+  else if(!sceneOptions.hidden) {
+    collapseScenes();
+    sceneOperationLabel.focus();
+  }
 });
 sceneTreeList.addEventListener('scroll',hideSceneMenu);
 window.addEventListener('resize',hideSceneMenu);
@@ -1439,40 +1445,17 @@ function renderSceneTree() {
   }
 }
 
-function clampSceneTreeWindow() {
-  if(sceneTreeWindow.hidden) return;
-  const pane=document.getElementById('cad-pane');
-  sceneTreeWindow.style.left=Math.max(0,Math.min(parseFloat(sceneTreeWindow.style.left)||12,
-    Math.max(0,pane.clientWidth-sceneTreeWindow.offsetWidth)))+'px';
-  sceneTreeWindow.style.top=Math.max(0,Math.min(parseFloat(sceneTreeWindow.style.top)||56,
-    Math.max(0,pane.clientHeight-sceneTreeWindow.offsetHeight)))+'px';
+function collapseScenes() {
+  hideSceneMenu();
+  sceneOptions.hidden=true;
+  sceneOperationLabel.setAttribute('aria-expanded','false');
 }
 
-function installSceneTreeDrag() {
-  const pane=document.getElementById('cad-pane');
-  let drag=null;
-  sceneTreeHeader.addEventListener('pointerdown',event=>{
-    if(event.button!==0 || event.target.closest('button')) return;
-    const bounds=pane.getBoundingClientRect(),rect=sceneTreeWindow.getBoundingClientRect();
-    const left=(rect.left-bounds.left)/pageZoom,top=(rect.top-bounds.top)/pageZoom;
-    drag={pointer:event.pointerId,x:event.clientX,y:event.clientY,left,top};
-    sceneTreeHeader.setPointerCapture(event.pointerId);
-    event.preventDefault();
-  });
-  sceneTreeHeader.addEventListener('pointermove',event=>{
-    if(!drag || drag.pointer!==event.pointerId) return;
-    sceneTreeWindow.style.left=Math.max(0,Math.min(drag.left+(event.clientX-drag.x)/pageZoom,
-      pane.clientWidth-sceneTreeWindow.offsetWidth))+'px';
-    sceneTreeWindow.style.top=Math.max(0,Math.min(drag.top+(event.clientY-drag.y)/pageZoom,
-      pane.clientHeight-sceneTreeWindow.offsetHeight))+'px';
-  });
-  for(const name of ['pointerup','pointercancel','lostpointercapture'])
-    sceneTreeHeader.addEventListener(name,()=>{drag=null;});
-}
-installSceneTreeDrag();
-
-async function openSceneTree() {
-  sceneTreeWindow.hidden=false;
+sceneOperationLabel.addEventListener('click',async()=>{
+  if(!sceneOptions.hidden) return collapseScenes();
+  closeContextMenus();
+  sceneOperationLabel.setAttribute('aria-expanded','true');
+  sceneOptions.hidden=false;
   sceneTreeList.replaceChildren();
   sceneTreeStatus.textContent='';
   try {
@@ -1480,10 +1463,7 @@ async function openSceneTree() {
   } catch(error) {
     sceneTreeStatus.textContent='无法读取场景列表：'+error.message;
   }
-  clampSceneTreeWindow();
-}
-sceneListTrigger.addEventListener('click',()=>{void openSceneTree();});
-document.getElementById('scene-tree-close').addEventListener('click',()=>{sceneTreeWindow.hidden=true;});
+});
 
 function sceneCoordinateFrame() {
   const width=Math.max(1,sceneBounds.maxX-sceneBounds.minX);
@@ -1594,7 +1574,7 @@ async function applyScene(id) {
   const scene=sceneStore.scenes.find(item=>item.id===id);
   if(!scene) return;
   sceneTreeStatus.textContent='';
-  sceneListTrigger.disabled=true;
+  sceneOperationLabel.disabled=true;
   try {
     await restoreSceneOverlays(scene);
     restoreSceneView(scene.view);
@@ -1602,11 +1582,11 @@ async function applyScene(id) {
     sceneOperationLabel.textContent=scene.name;
     sceneOperationLabel.title=scene.name;
     renderSceneTree();
-    sceneTreeWindow.hidden=true;
+    collapseScenes();
   } catch(error) {
     sceneTreeStatus.textContent='场景载入失败：'+error.message;
   } finally {
-    sceneListTrigger.disabled=false;
+    sceneOperationLabel.disabled=false;
   }
 }
 
@@ -1627,7 +1607,7 @@ function closeSceneSaveDialog() {
   sceneSaveBackdrop.hidden=true;
   sceneSaveError.textContent='';
 }
-sceneSaveTrigger.addEventListener('click',()=>openSceneSaveDialog());
+sceneSaveTrigger.addEventListener('click',()=>{collapseScenes();openSceneSaveDialog();});
 document.getElementById('scene-save-cancel').addEventListener('click',closeSceneSaveDialog);
 sceneSaveBackdrop.addEventListener('pointerdown',event=>{
   if(event.target===sceneSaveBackdrop) closeSceneSaveDialog();
