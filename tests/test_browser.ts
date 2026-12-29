@@ -93,11 +93,15 @@ test('real embedded GIFs animate the CAD WebGL texture and respect finite playba
    writeFileSync(path,zip(presentationParts(false,true)));
    for(const mode of ['refresh','initial']){
     if(mode==='initial')await page.reload();
-    await page.waitForFunction(async()=>{
+    await page.evaluate(async()=>{
      const modulePath='/viewer/cad_viewer.js';
      const {layers}=await import(modulePath);
-     return layers.length===2&&layers.every((l:any)=>l.images.length===2);
-    },null,{timeout:15000});
+     const deadline=Date.now()+15000;
+     while(layers.length!==2||layers.some((l:any)=>l.images.length!==2)){
+      if(Date.now()>deadline)throw Error('Timed out waiting for both pairs of background images');
+      await new Promise(resolve=>setTimeout(resolve,100));
+     }
+    });
     const tiles=await page.evaluate(async()=>{
      const modulePath='/viewer/cad_viewer.js';
      const {layers}=await import(modulePath);
