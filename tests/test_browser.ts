@@ -36,7 +36,7 @@ test('Chromium WebGL blank CAD ignores root references',async()=>{
  }finally{await new Promise<void>(r=>server.close(()=>r()));rmSync(root,{recursive:true,force:true});}
 });
 
-import {gifPresentation,loopingGif,onceGif} from './gif_presentation_fixture.ts';
+import {gifPresentation,loopingGif,onceGif,presentationParts,zip} from './gif_presentation_fixture.ts';
 import {setTimeout as delay} from 'node:timers/promises';
 
 test('real embedded GIFs animate the CAD WebGL texture and respect finite playback',async()=>{
@@ -90,6 +90,29 @@ test('real embedded GIFs animate the CAD WebGL texture and respect finite playba
     assert.deepEqual(end[i].position,first[i].position);assert.deepEqual(end[i].target,first[i].target);assert.equal(end[i].zoom,first[i].zoom);
    }
    assert.deepEqual(errors,[]);
+   writeFileSync(path,zip(presentationParts(false,true)));
+   for(const mode of ['refresh','initial']){
+    if(mode==='initial')await page.reload();
+    await page.evaluate(async()=>{
+     const modulePath='/viewer/cad_viewer.js';
+     const {layers}=await import(modulePath);
+     const deadline=Date.now()+15000;
+     while(layers.length!==2||layers.some((l:any)=>l.images.length!==2)){
+      if(Date.now()>deadline)throw Error('Timed out waiting for both pairs of background images');
+      await new Promise(resolve=>setTimeout(resolve,100));
+     }
+    });
+    const tiles=await page.evaluate(async()=>{
+     const modulePath='/viewer/cad_viewer.js';
+     const {layers}=await import(modulePath);
+     return layers.map((l:any)=>l.scene.children.filter((c:any)=>c.userData.isWorkbookObjectGroup)
+      .map((g:any)=>[g.position.x,g.children[0].geometry.parameters.width,g.children[0].material.map.uuid]));
+    });
+    for(const layer of tiles){
+     assert.deepEqual(layer.map((tile:any)=>tile.slice(0,2)),[[600,400],[200,400]]);
+     assert.notEqual(layer[0][2],layer[1][2]);
+    }
+   }
    renameSync(path,join(root,'renamed.pptx'));
    await page.waitForFunction(()=>document.title==='renamed',null,{timeout:15000});
    assert.equal(await page.title(),'renamed','successful workbook auto-refresh must update the title');

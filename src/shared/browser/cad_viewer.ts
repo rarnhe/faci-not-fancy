@@ -7,7 +7,7 @@ import {checkReference,releaseReference} from './reference_manager.ts';
 import {installMarkerOverlay} from './svg_markers.ts';
 import {loadGifTexture,updateGifTextures} from './gif_texture.ts';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { rectangleHeight, rectangleSpecs, ellipseElevation, worldRectFromEmu, ellipseRadii } from '../cad_geometry.ts';
+import { pictureBoundsEmu, rectangleHeight, rectangleSpecs, ellipseElevation, worldRectFromEmu, ellipseRadii } from '../cad_geometry.ts';
 import {
   INITIAL_REFERENCE_SPLIT, selectOnButton, selectionParts, shapeAncestors, shapeLabel,
   pictureLayerScales, fitSvgPane, clampMainDivider, clampReferenceSplit,
@@ -877,7 +877,8 @@ function resetTopView() {
 }
 
 function collectPictureBounds() {
-  const imageRects=layers.flatMap(layer=>layer.images.map(item=>toWorldRect(item,layer)));
+  const imageRects=layers.filter(layer=>layer.images.length).map(layer=>
+    toWorldRect({bounds_emu:pictureBoundsEmu(layer.images)},layer));
   if(!imageRects.length) return;
   sceneBounds={
     minX:Math.min(...imageRects.map(b=>b.x)),
@@ -1787,6 +1788,19 @@ function disposeWorkbookGroup(group) {
   group.parent?.remove(group);
 }
 
+async function preparePictures(sources) {
+  const layerImages=sources.map(src=>src?.objects?.filter(item=>item.type==='image')||[]);
+  const textures=new Map();
+  await Promise.all(layerImages.flat().map(async item=>{
+    textures.set(item,await loadCadTexture(item.image_url,item.image_content_type));
+  }));
+  const bounds=layerImages.map(images=>{
+    const box=pictureBoundsEmu(images);
+    return {width:(box?.width||9525)*EMU_TO_PX,height:(box?.height||9525)*EMU_TO_PX};
+  });
+  return {layerImages,textures,transforms:pictureLayerScales(bounds)};
+}
+
 async function applyWorkbookUpdate(data) {
   const geometryChanged=data.generation!==workbookGeneration;
   if(!geometryChanged) {
@@ -1813,15 +1827,7 @@ async function applyWorkbookUpdate(data) {
       zoom:layer.camera.zoom,
     }));
     closeContextMenus();
-    const layerImages=data.layers.map(src=>
-      src?.objects?.find(item=>item.type==='image')||null);
-    const textures=await Promise.all(layerImages.map(item=>
-      loadCadTexture(item?.image_url,item?.image_content_type)));
-    const bounds=layerImages.map(item=>({
-      width:(item?.bounds_emu?.width||9525)*EMU_TO_PX,
-      height:(item?.bounds_emu?.height||9525)*EMU_TO_PX,
-    }));
-    const transforms=pictureLayerScales(bounds);
+    const {layerImages,textures,transforms}=await preparePictures(data.layers);
 
     textTextures.length=0;
     lastTextMetrics='';
@@ -1840,11 +1846,11 @@ async function applyWorkbookUpdate(data) {
       layer.sheetName=layerData.sheet||'';
       layer.scaleX=transforms[i]?.x||1;
       layer.scaleY=layer.scaleX;
-      layer.images=layerImages[i]?[layerImages[i]]:[];
+      layer.images=layerImages[i];
       if(!layerData.available) continue;
       const rectangles=rectangleSpecs(layer.objects,obj=>toWorldRect(obj,layer));
       for(const item of layer.objects) {
-        if(item.type==='image') drawImage(layer,item,textures[i]);
+        if(item.type==='image') drawImage(layer,item,textures.get(item));
         if(item.type==='shape') drawShape(layer,item,rectangles);
       }
     }
@@ -1919,17 +1925,7 @@ async function initialize() {
 
     // PPTX background bounds supply the origin, size and displayed aspect.
     // Decoded pixels are texture data only; never use them to rescale geometry.
-    const layerImages=data.layers.map(src=>
-      src?.objects?.find(item=>item.type==='image') || null);
-    const textures=await Promise.all(layerImages.map(item=>
-      loadCadTexture(item?.image_url,item?.image_content_type)));
-    const bounds=layerImages.map(item=>({
-      width:(item?.bounds_emu?.width||9525)*EMU_TO_PX,
-      height:(item?.bounds_emu?.height||9525)*EMU_TO_PX,
-    }));
-    // Keep shared world-space image width, but apply one uniform scale
-    // per sheet to the picture, shapes, and all XY offsets.
-    const transforms=pictureLayerScales(bounds);
+    const {layerImages,textures,transforms}=await preparePictures(data.layers);
 
     const targets=[fab,subfab];
     for(let i=0;i<targets.length;i++) {
@@ -1939,10 +1935,10 @@ async function initialize() {
       layer.sheetName=layerData.sheet || '';
       layer.scaleX=transforms[i].x;
       layer.scaleY=layer.scaleX;
-      layer.images=layerImages[i] ? [layerImages[i]] : [];
+      layer.images=layerImages[i];
       const rectangles=rectangleSpecs(layer.objects,obj=>toWorldRect(obj,layer));
       for(const item of layer.objects) {
-        if(item.type==='image') drawImage(layer,item,textures[i]);
+        if(item.type==='image') drawImage(layer,item,textures.get(item));
         if(item.type==='shape') drawShape(layer,item,rectangles);
       }
     }
