@@ -42,15 +42,26 @@ export function rectangleHeight(altText, width, height) {
   return Number.isFinite(depth) ? depth : 0;
 }
 
+// Keep the original single-picture anchor. For a mosaic include rotated corners and gaps.
+export function pictureBoundsEmu(images) {
+  if (images.length < 2) return images[0]?.bounds_emu;
+  const points = images.flatMap(image => image.vertices_px);
+  const xs = points.map(p => p.x * 9525), ys = points.map(p => p.y * 9525);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return {x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y};
+}
+
+export function rectangleFrame(rect) {
+  return {rect, centerX: rect.x + rect.width / 2, centerY: rect.y - rect.height / 2};
+}
+
 export function rectangleSpecs(items, toRect) {
   return items.filter(item => item.type === 'shape' && item.shape_kind === 'rectangle')
     .map(item => {
       const rect = toRect(item);
       return {
-        rect,
+        ...rectangleFrame(rect),
         depth: rectangleHeight(item.alt_text, rect.width, rect.height),
-        centerX: rect.x + rect.width / 2,
-        centerY: rect.y - rect.height / 2,
         label: item.text || item.name || 'rectangle',
       };
     });

@@ -2,7 +2,7 @@ import {utf8Text, type ByteView} from '../shared/binary.ts';
 import type {XmlNode, XmlPort} from '../ports/xml-port.ts';
 import type {StartupDiagnostics} from '../shared/performance.ts';
 import type {DrawingObject, Sheet} from '../shared/types.ts';
-import {rectangleSpecs, rectangleOverlap, ellipseRectangleRelation, worldRectFromEmu} from '../shared/cad_geometry.ts';
+import {rectangleFrame, rectangleSpecs, rectangleOverlap, ellipseRectangleRelation, worldRectFromEmu} from '../shared/cad_geometry.ts';
 const EMU = 9525;
 type E = XmlNode;
 const children = (n: E | null | undefined): E[] =>
@@ -265,6 +265,7 @@ export function parsePackage(pkg: Map<string, ByteView>, port: XmlPort, diagnost
   // The numeric id and the namespaced relationship id are distinct.
   const parts = ids.map((n) => related(presentation, 'slide', relationshipAttr(n, 'id')));
   if (parts[0] === parts[1]) throw Error('Duplicate slide part');
+  let firstCount = 0;
   return parts.map((part, index) => {
     const layoutPart = related(part, 'slideLayout'),
       master = related(layoutPart, 'slideMaster');
@@ -307,18 +308,20 @@ export function parsePackage(pkg: Map<string, ByteView>, port: XmlPort, diagnost
       for (const node of descendants(content)) if (node.localName === 'pic') pictures.push({source, node});
     }
     if (background) pictures.push(background);
-    if (pictures.length !== 1) throw Error(part + ': expected exactly 1 master image, found ' + pictures.length);
-    const picture = pictures[0],
-      content = child(read(part), 'cSld'),
+    if (!pictures.length) throw Error(part + ': expected at least 1 master image, found 0');
+    if (index === 0) firstCount = pictures.length;
+    else if (pictures.length !== firstCount)
+      throw Error('PPTX background image count mismatch: slide 1 = ' + firstCount + ', slide 2 = ' + pictures.length);
+    const content = child(read(part), 'cSld'),
       tree = child(content, 'spTree');
     if (!tree) throw Error(part + ': missing spTree');
     const name = attr(content, 'name') || ['Fab', 'Subfab'][index],
       objects: DrawingObject[] = [];
     const shapes = children(tree).filter((n) => ['sp', 'cxnSp', 'grpSp', 'graphicFrame'].includes(n.localName));
-    for (const n of [picture.node, ...shapes]) {
+    for (const {node: n, source} of [...pictures, ...shapes.map(node => ({node, source: part}))]) {
       const nv = find(n, 'cNvPr'),
         bg = n.localName === 'bg',
-        image = n === picture.node;
+        image = source !== part;
       const label = attr(nv, 'name') || (bg ? 'Background' : '未命名对象');
       try {
         const props = child(n, 'spPr') ?? child(n, 'grpSpPr');
@@ -344,7 +347,7 @@ export function parsePackage(pkg: Map<string, ByteView>, port: XmlPort, diagnost
         };
         o.vertices_px = vertices(o);
         if (image) {
-          const path = related(picture.source, 'image', relationshipAttr(find(n, 'blip'), 'embed'));
+          const path = related(source, 'image', relationshipAttr(find(n, 'blip'), 'embed'));
           if (!path.startsWith('ppt/media/') || !pkg.has(path) || !/\.(png|jpe?g|gif|webp|bmp)$/i.test(path))
             throw Error('missing or unsupported embedded image: ' + path);
           o.image_part = path;
@@ -384,9 +387,15 @@ export function parsePackage(pkg: Map<string, ByteView>, port: XmlPort, diagnost
         }
         objects.push(o);
       } catch (e) {
-        throw Error('Slide ' + name + ', object ' + label + ', ' + (image ? picture.source : part) + ': ' + String(e));
+        throw Error('Slide ' + name + ', object ' + label + ', ' + source + ': ' + String(e));
       }
     }
+    const frames = objects.slice(0, pictures.length).map(o => rectangleFrame(worldRectFromEmu(o)));
+    for (let i = 0; i < frames.length; i++)
+      for (let j = i + 1; j < frames.length; j++)
+        if (rectangleOverlap(frames[i], frames[j]))
+          throw Error('Slide ' + name + ': overlapping background images #' + (i + 1) + ' ' + objects[i].name +
+            ' / #' + (j + 1) + ' ' + objects[j].name);
     const rects = rectangleSpecs(objects, worldRectFromEmu);
     for (let i = 0; i < rects.length; i++)
       for (let j = i + 1; j < rects.length; j++)

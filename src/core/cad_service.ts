@@ -1,3 +1,4 @@
+import {pictureBoundsEmu} from '../shared/cad_geometry.ts';
 import {selectWorkbookPath} from './workspace.ts';
 import {unzipPackage} from '../shared/zip.ts';
 import {parsePackage} from './pptx_spatial.ts';
@@ -11,8 +12,9 @@ export function basename(path:string){return path.split(/[\\/]/).pop()||'';}
 export function extname(path:string){const n=basename(path),i=n.lastIndexOf('.');return i>=0?n.slice(i):'';}
 export function manifest(workbook:string|null,sheets:Sheet[],revision:number,generation:number){
  return {workbook:workbook?basename(workbook):null,generation,content_revision:revision,
- layers:['Fab','Subfab'].map((title,i)=>{const s=sheets[i],img=s?.objects.find(o=>o.type==='image');const ox=img?.bounds_emu.x??0,oy=img?.bounds_emu.y??0;
- return {title,sheet:s?.sheet??null,available:!!s,image_origin_emu:img?{x:ox,y:oy}:null,objects:s?.objects.map((o,j)=>{
+ layers:['Fab','Subfab'].map((title,i)=>{const s=sheets[i],bounds=pictureBoundsEmu(s?.objects.filter(o=>o.type==='image')??[]);
+ const ox=bounds?.x??0,oy=bounds?.y??0;
+ return {title,sheet:s?.sheet??null,available:!!s,image_origin_emu:bounds?{x:ox,y:oy}:null,objects:s?.objects.map((o,j)=>{
   const clone=JSON.parse(JSON.stringify(o)) as typeof o;const image_part=clone.image_part;delete clone.image_part;
   clone.bounds_emu.x-=ox;clone.bounds_emu.y-=oy;clone.vertices_px=clone.vertices_px.map(p=>({x:p.x-ox/9525,y:p.y-oy/9525}));
   if(image_part){clone.image_url='/viewer/cad-image/'+i+'/'+j+'?rev='+revision;clone.image_content_type=imageTypes[extname(image_part).toLowerCase()];}return clone;

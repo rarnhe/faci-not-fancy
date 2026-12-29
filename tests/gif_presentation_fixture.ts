@@ -57,7 +57,7 @@ export const onceGif = Buffer.from(
   'R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH5BAgYAAAALAAAAAACAAIAAAgGAAEIBBAQACH5BAgkAAAALAAAAAACAAIAgQD/AAAAAAAAAAAAAAgGAAEIBBAQADs=',
   'base64',
 );
-export function presentationParts(withNotesShapes = false) {
+export function presentationParts(withNotesShapes = false, tiled = false) {
   const p = new Map<string, Buffer>(),
     add = (k: string, s: string) => p.set(k, Buffer.from(s));
   const ns = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -100,6 +100,8 @@ export function presentationParts(withNotesShapes = false) {
   for (let i = 1; i <= 2; i++) {
     const pic =
       '<p:pic><p:nvPicPr><p:cNvPr id="1" name="background"/></p:nvPicPr><p:blipFill><a:blip r:embed="im"/></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="7620000" cy="3810000"/></a:xfrm></p:spPr></p:pic>';
+    const left = pic.replace('cx="7620000"', 'cx="3810000"');
+    const right = left.replace('x="0"', 'x="3810000"');
     const bg = '<p:bg><p:bgPr><a:blipFill><a:blip r:embed="im"/></a:blipFill></p:bgPr></p:bg>';
     const shape = (
       id: number,
@@ -154,18 +156,19 @@ export function presentationParts(withNotesShapes = false) {
       '<p:sldLayout ' +
         namespaces +
         '><p:cSld><p:spTree>' +
-        (i === 1 ? pic : '') +
+        (tiled ? left : i === 1 ? pic : '') +
         '</p:spTree></p:cSld></p:sldLayout>',
     );
     add(
       'ppt/slideLayouts/_rels/slideLayout' + i + '.xml.rels',
-      rels(rel('m', 'slideMaster', '../slideMasters/slideMaster' + i + '.xml') + (i === 1 ? image : '')),
+      rels(rel('m', 'slideMaster', '../slideMasters/slideMaster' + i + '.xml') + (tiled || i === 1 ? image : '')),
     );
     add(
       'ppt/slideMasters/slideMaster' + i + '.xml',
-      '<p:sldMaster ' + namespaces + '><p:cSld>' + (i === 2 ? bg : '') + '<p:spTree/></p:cSld></p:sldMaster>',
+      '<p:sldMaster ' + namespaces + '><p:cSld>' + (tiled ? '<p:spTree>' + right + '</p:spTree>' : (i === 2 ? bg : '') + '<p:spTree/>') +
+        '</p:cSld></p:sldMaster>',
     );
-    add('ppt/slideMasters/_rels/slideMaster' + i + '.xml.rels', rels(i === 2 ? image : ''));
+    add('ppt/slideMasters/_rels/slideMaster' + i + '.xml.rels', rels(tiled ? rel('im', 'image', '../media/image' + (3-i) + '.gif') : i === 2 ? image : ''));
   }
   p.set('ppt/media/image1.gif', loopingGif);
   p.set('ppt/media/image2.gif', onceGif);

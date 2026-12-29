@@ -63,6 +63,31 @@ test('PPTX layout overrides master background and resolves its own image relatio
  assert.equal(image.image_part,'ppt/media/image1.gif');
  assert.equal(image.geometry_source,'slide size');
 });
+test('PPTX adjacent tiles resolve per source and use the whole layer origin',()=>{
+ const pkg=presentationParts(true,true);
+ replaceXml(pkg,slide,'<p:spTree>','<p:spTree><p:pic/>');
+ replaceXml(pkg,layout,'x="0" y="0"','x="-9525" y="9525"');
+ const sheets=parsePackage(pkg,xml);
+ assert.deepEqual(sheets[0].objects.slice(0,2).map(o=>o.image_part),['ppt/media/image2.gif','ppt/media/image1.gif']);
+ const m=manifest('tiles.pptx',sheets,3,1);
+ assert.deepEqual(m.layers[0].image_origin_emu,{x:-9525,y:0});
+ assert.deepEqual(m.layers[0].objects.map(o=>o.bounds_emu.x),[3819525,0,1009525,2009525]);
+ assert.equal(m.layers[1].objects[1].image_url,'/viewer/cad-image/1/1?rev=3');
+});
+test('PPTX checks inherited counts, rotated overlap, one EMU overlap, full fills and broken second links',()=>{
+ const master='ppt/slideMasters/slideMaster1.xml';
+ for(const [path,from,to,pattern] of [
+  [layout,'<p:sldLayout ','<p:sldLayout showMasterSp="0" ',/slide 1 = 1, slide 2 = 2/],
+  [master,'x="3810000"','x="3809999"',/Fab: overlapping background images/],
+  [layout,'<a:xfrm>','<a:xfrm rot="2700000">',/overlapping background images/],
+  [layout,'r:embed="im"','r:embed="bad"',/image relationship bad/],
+  [layout,'<p:cSld>','<p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="im"/></a:blipFill></p:bgPr></p:bg>',/overlapping background images/]
+ ] as const){
+  const pkg=presentationParts(false,true);
+  replaceXml(pkg,path,from,to);
+  assert.throws(()=>parsePackage(pkg,xml),pattern);
+ }
+});
 test('PPTX discovery skips temporary files and accepts uppercase extensions',()=>{
  const root=mkdtempSync(join(tmpdir(),'faci-deck-'));
  try{
@@ -72,11 +97,11 @@ test('PPTX discovery skips temporary files and accepts uppercase extensions',()=
   assert.equal(selectWorkbook(root),path);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
-test('PPTX rejects invalid pages, hidden or ambiguous backgrounds, broken links and missing Y',()=>{
+test('PPTX rejects invalid pages, hidden or malformed backgrounds, broken links and missing Y',()=>{
  for(const [path,from,to,error] of [
   [deck,'<p:sldId id="257" r:id="b"/>','',/exactly 2 slides/],
   [slide,'<p:sld ','<p:sld showMasterSp="0" ',/found 0/],
-  [layout,'<p:spTree>','<p:spTree><p:pic/>',/found 2/],
+  [layout,'<p:spTree>','<p:spTree><p:pic/>',/invalid integer EMU/],
   [slide,'y="500000"','',/invalid integer EMU/],
   ['ppt/slides/_rels/slide1.xml.rels','/slideLayout"','/other"',/slideLayout relationship/],
   ['ppt/slideLayouts/_rels/slideLayout1.xml.rels','Target="../media','TargetMode="External" Target="../media',/image relationship/]
